@@ -1,0 +1,7 @@
+# CloudCannon static site configuration for EMBERLINE
+# Set VITE_MAPBOX_TOKEN in CloudCannon Site Settings -> Builds -> Environment Variables
+source: /
+paths:
+  static: public
+  uploads: public/uploads
+_editables: {}

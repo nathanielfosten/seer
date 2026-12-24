@@ -1,0 +1,213 @@
+export type FuelTypeId = 0 | 1 | 2 | 3 | 4 | 5;
+
+export const FUEL_TYPE = {
+  WATER: 0,
+  ROCK: 1,
+  GRASS: 2,
+  CHAPARRAL: 3,
+  TIMBER: 4,
+  WUI: 5, // Wildland-Urban Interface (structures)
+} as const;
+
+export const CELL_STATE = {
+  UNBURNED: 0,
+  BURNING: 1,
+  BURNED: 2,
+  WATER: 3,
+  ROCK: 4,
+} as const;
+
+export type TacticalTool =
+  | 'pan'
+  | 'ignite'
+  | 'dozer'
+  | 'handline'
+  | 'retardant'
+  | 'water'
+  | 'backburn'
+  | 'engine'
+  | 'icp'
+  | 'safety'
+  | 'helibase'
+  | 'staging'
+  | 'evac';
+
+export type MapStyleKey = 'satellite' | 'outdoors' | 'dark' | 'topo-free';
+
+export interface WeatherState {
+  /** Wind speed in mph (0 - 110) */
+  windSpeedMph: number;
+  /** Meteorological wind direction: degrees FROM which wind blows (0=N, 90=E, 180=S, 270=W) */
+  windDirectionDeg: number;
+  /** Air temperature in Fahrenheit (30 - 120) */
+  temperatureF: number;
+  /** Relative humidity percentage (3 - 95) */
+  humidityPct: number;
+  /** Fine dead fuel moisture percentage (2 - 30) */
+  fuelMoisturePct: number;
+  /** Atmospheric instability / spotting potential (1 - 6 Haines Index) */
+  hainesIndex: number;
+  /** Active rain precipitation in inches/hr (0 - 1.0) */
+  precipitation: number;
+}
+
+export interface WeatherEvent {
+  /** Minutes elapsed since T+0 */
+  atMinutes: number;
+  title: string;
+  description: string;
+  severity: 'info' | 'warning' | 'critical';
+  changes: Partial<WeatherState>;
+}
+
+export interface HistoricalPerimeter {
+  id: string;
+  label: string;
+  atMinutes: number;
+  acres: number;
+  color: string;
+  /** Polygon ring coordinates [lng, lat][] */
+  coordinates: [number, number][];
+}
+
+export interface ScenarioLandmark {
+  name: string;
+  type: 'town' | 'ridge' | 'canyon' | 'river' | 'road' | 'origin';
+  lng: number;
+  lat: number;
+}
+
+export interface TerrainZone {
+  type: 'ridge' | 'valley' | 'slope' | 'peak' | 'water' | 'wui' | 'grass' | 'chaparral' | 'timber' | 'rock';
+  /** Normalized coordinates inside scenario bounds (0..1) */
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  angleDeg?: number;
+  strength: number;
+}
+
+export interface WildfireScenario {
+  id: string;
+  name: string;
+  subtitle: string;
+  date: string;
+  location: string;
+  isHistorical: boolean;
+  difficulty: 'Standard' | 'Extreme' | 'Catastrophic' | 'Sandbox';
+  /** [westLng, southLat, eastLng, northLat] */
+  bounds: [number, number, number, number];
+  initialCenter: [number, number];
+  initialZoom: number;
+  initialPitch: number;
+  initialBearing: number;
+  /** Default incendiary / origin point [lng, lat] */
+  defaultIgnition: [number, number];
+  initialWeather: WeatherState;
+  weatherTimeline: WeatherEvent[];
+  historicalPerimeters: HistoricalPerimeter[];
+  historicalSummary: {
+    finalAcres: number;
+    structuresDestroyed: number;
+    peakWindMph: number;
+    minHumidityPct: number;
+    cause: string;
+  };
+  learningObjectives: string[];
+  tacticalNotes: string;
+  watchOutSituations: string[];
+  landmarks: ScenarioLandmark[];
+  baseElevationM: number;
+  elevationRangeM: number;
+  dominantFuel: FuelTypeId;
+  terrainZones: TerrainZone[];
+}
+
+export interface TacticalLine {
+  id: string;
+  type: 'dozer' | 'handline' | 'retardant' | 'backburn';
+  coordinates: [number, number][];
+  createdAtSimMin: number;
+  lengthFeet: number;
+}
+
+export interface TacticalMarker {
+  id: string;
+  type: 'engine' | 'icp' | 'safety' | 'helibase' | 'staging';
+  lng: number;
+  lat: number;
+  label: string;
+  createdAtSimMin: number;
+  compromised?: boolean;
+}
+
+export interface EvacuationZone {
+  id: string;
+  label: string;
+  status: 'warning' | 'order';
+  coordinates: [number, number][];
+  createdAtSimMin: number;
+}
+
+export interface ActiveEmber {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  intensity: number;
+}
+
+export interface RadioAlert {
+  id: string;
+  simMinutes: number;
+  title: string;
+  message: string;
+  severity: 'info' | 'warning' | 'critical';
+}
+
+export interface TelemetryPoint {
+  simMinutes: number;
+  acresBurned: number;
+  activeFrontCells: number;
+  historicalAcres?: number;
+}
+
+export interface SimulationMetrics {
+  simMinutes: number;
+  acresBurned: number;
+  activeFlameAcres: number;
+  containmentPct: number;
+  rateOfSpreadChHr: number;
+  rateOfSpreadMph: number;
+  flameLengthFt: number;
+  firelineIntensityBtu: number;
+  spotFiresCount: number;
+  wuiCellsTotal: number;
+  wuiCellsBurned: number;
+  wuiStructuresAtRisk: number;
+  wuiStructuresSaved: number;
+  wuiStructuresLost: number;
+  dozerFeetBuilt: number;
+  handlineFeetBuilt: number;
+  retardantDrops: number;
+  waterDrops: number;
+  activeEmbersCount: number;
+  redFlagWarning: boolean;
+  haulingChartLevel: 1 | 2 | 3 | 4;
+  haulingChartGuidance: string;
+  safetyZoneThreatened: boolean;
+  evacZoneBreached: boolean;
+}
+
+export interface LayerVisibility {
+  fireOverlay: boolean;
+  windParticles: boolean;
+  fuelMap: boolean;
+  historicalPerimeters: boolean;
+  tacticalPlan: boolean;
+  terrain3D: boolean;
+  landmarks: boolean;
+}
