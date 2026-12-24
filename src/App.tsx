@@ -23,7 +23,7 @@ import { LayersPopover } from './components/LayersPopover';
 import { MapboxTokenModal } from './components/MapboxTokenModal';
 import { AfterActionModal } from './components/AfterActionModal';
 
-const TOKEN_STORAGE_KEY = 'emberline_mapbox_token';
+const TOKEN_STORAGE_KEY = 'seer_mapbox_token';
 const SPEED_STEPS = [1, 2, 5, 10] as const;
 
 type UndoEntry =
@@ -451,7 +451,7 @@ export function App() {
 
   const handleExportPlan = useCallback(() => {
     const payload = {
-      app: 'Emberline Wildfire Simulation & Tactical Command',
+      app: 'seer — Wildfire Simulation & Tactical Command',
       exportedAt: new Date().toISOString(),
       scenarioId: scenario.id,
       scenarioName: scenario.name,
@@ -467,10 +467,10 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `emberline-plan-${scenario.id}.json`;
+    a.download = `seer-plan-${scenario.id}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    pushAlert('Plan Exported', `emberline-plan-${scenario.id}.json`, 'info');
+    pushAlert('Plan Exported', `seer-plan-${scenario.id}.json`, 'info');
   }, [scenario, engine.simMinutes, weather, ignitionPoints, tacticalLines, markers, evacZones, metrics, pushAlert]);
 
   const handleMapboxError = useCallback((msg: string) => {

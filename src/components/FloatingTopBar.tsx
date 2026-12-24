@@ -58,8 +58,8 @@ export const FloatingTopBar: React.FC<FloatingTopBarProps> = ({
             <Flame className="w-3.5 h-3.5 text-white fill-white/20" />
           </div>
           <div className="flex items-center gap-2 text-left">
-            <span className="text-[13px] font-semibold tracking-tight text-white/95">
-              Emberline
+            <span className="text-[13.5px] font-semibold tracking-tight text-white/95 lowercase">
+              seer
             </span>
             <span className="w-px h-3.5 bg-white/15" />
             <span className="text-[13px] font-medium text-white/75 max-w-[170px] truncate">

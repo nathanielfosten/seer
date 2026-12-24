@@ -1,4 +1,4 @@
-# CloudCannon static site configuration for EMBERLINE
+# CloudCannon static site configuration for seer
 # Set VITE_MAPBOX_TOKEN in CloudCannon Site Settings -> Builds -> Environment Variables
 source: /
 paths:

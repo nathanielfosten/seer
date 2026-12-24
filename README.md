@@ -1,4 +1,4 @@
-# Emberline — Wildfire Behavior & Tactical Command Trainer
+# seer — Wildfire Behavior & Tactical Command Trainer
 
 Interactive wildfire spread simulation and tactical firefighting trainer built with React, TypeScript, Vite, and Mapbox GL JS.
 
@@ -19,4 +19,4 @@ npm run dev
 3. Add your Mapbox public token in **Site Settings → Builds → Environment Variables**:
    - **Key:** `VITE_MAPBOX_TOKEN`
    - **Value:** `pk.eyJ...` (your public Mapbox access token)
-4. Trigger a build — Emberline automatically activates Mapbox Satellite Streets, Outdoors Topo, Dark Tactical, and 3D DEM terrain elevation sampling whenever `VITE_MAPBOX_TOKEN` is present.
+4. Trigger a build — seer automatically activates Mapbox Satellite Streets, Outdoors Topo, Dark Tactical, and 3D DEM terrain elevation sampling whenever `VITE_MAPBOX_TOKEN` is present.
