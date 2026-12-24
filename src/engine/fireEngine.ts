@@ -152,6 +152,7 @@ export class FireSimulationEngine {
   waterDrops = 0;
   dozerFeetBuilt = 0;
   handlineFeetBuilt = 0;
+  tacticsStopsCount = 0;
 
   // Rendering buffers
   private fireImageData: ImageData | null = null;
@@ -199,6 +200,7 @@ export class FireSimulationEngine {
     this.waterDrops = 0;
     this.dozerFeetBuilt = 0;
     this.handlineFeetBuilt = 0;
+    this.tacticsStopsCount = 0;
     this.activeEmbers = [];
 
     this.state.fill(CELL_STATE.UNBURNED);
@@ -381,13 +383,14 @@ export class FireSimulationEngine {
   }
 
   /** Apply a helicopter water bucket drop at [lng, lat] */
-  applyWaterDrop(lng: number, lat: number, radiusCells = 4): boolean {
+  applyWaterDrop(lng: number, lat: number, radiusCells = 5.2): boolean {
     const pt = this.lngLatToGrid(lng, lat);
     if (!pt) return false;
     this.waterDrops++;
 
-    for (let dy = -radiusCells; dy <= radiusCells; dy++) {
-      for (let dx = -radiusCells; dx <= radiusCells; dx++) {
+    const r = Math.ceil(radiusCells);
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
         const d2 = dx * dx + dy * dy;
         if (d2 > radiusCells * radiusCells) continue;
         const gx = pt.x + dx;
@@ -395,17 +398,20 @@ export class FireSimulationEngine {
         if (gx < 0 || gx >= this.width || gy < 0 || gy >= this.height) continue;
         const idx = gy * this.width + gx;
         const falloff = 1 - Math.sqrt(d2) / (radiusCells + 0.5);
-        this.moistureBoost[idx] = Math.min(1.0, this.moistureBoost[idx] + 0.85 * falloff + 0.2);
+        this.moistureBoost[idx] = Math.min(1.0, this.moistureBoost[idx] + 0.95 * falloff + 0.25);
 
         if (this.state[idx] === CELL_STATE.BURNING) {
-          // Extinguish or heavily cool active flames
-          if (falloff > 0.35 || this.intensity[idx] < 0.75) {
-            this.state[idx] = this.fuelRemaining[idx] < 0.35 ? CELL_STATE.BURNED : CELL_STATE.UNBURNED;
+          // Immediately knock down / extinguish active flames inside bucket drop
+          if (falloff > 0.2 || this.intensity[idx] < 0.95) {
+            this.state[idx] = this.fuelRemaining[idx] < 0.45 ? CELL_STATE.BURNED : CELL_STATE.UNBURNED;
             this.intensity[idx] = 0;
             this.ignitionProgress[idx] = 0;
+            this.tacticsStopsCount++;
           } else {
-            this.intensity[idx] *= 0.35;
+            this.intensity[idx] *= 0.28;
           }
+        } else if (this.state[idx] === CELL_STATE.UNBURNED) {
+          this.ignitionProgress[idx] *= 0.2;
         }
       }
     }
@@ -433,39 +439,43 @@ export class FireSimulationEngine {
         const cy = Math.round(p0.y + (p1.y - p0.y) * t);
 
         if (line.type === 'dozer') {
-          this.stampBrush(cx, cy, 1.8, (idx) => {
+          // Wide mineral-soil break (2.4 cells eliminates diagonal leaks cleanly)
+          this.stampBrush(cx, cy, 2.4, (idx) => {
             if (this.state[idx] === CELL_STATE.UNBURNED || this.state[idx] === CELL_STATE.BURNING) {
-              this.firebreak[idx] = Math.max(this.firebreak[idx], 0.94);
-              // Dozer clears fuel to mineral soil
-              this.fuelRemaining[idx] = Math.min(this.fuelRemaining[idx], 0.08);
-              if (this.state[idx] === CELL_STATE.BURNING && this.intensity[idx] < 0.55) {
+              this.firebreak[idx] = Math.max(this.firebreak[idx], 0.98);
+              this.fuelRemaining[idx] = 0;
+              this.ignitionProgress[idx] = 0;
+              if (this.state[idx] === CELL_STATE.BURNING && this.intensity[idx] < 1.05) {
                 this.state[idx] = CELL_STATE.BURNED;
                 this.intensity[idx] = 0;
               }
             }
           });
         } else if (line.type === 'handline') {
-          this.stampBrush(cx, cy, 1.1, (idx) => {
+          this.stampBrush(cx, cy, 1.6, (idx) => {
             if (this.state[idx] === CELL_STATE.UNBURNED) {
-              this.firebreak[idx] = Math.max(this.firebreak[idx], 0.68);
-              this.fuelRemaining[idx] = Math.min(this.fuelRemaining[idx], 0.28);
+              this.firebreak[idx] = Math.max(this.firebreak[idx], 0.78);
+              this.fuelRemaining[idx] = Math.min(this.fuelRemaining[idx], 0.08);
+              this.ignitionProgress[idx] = 0;
             }
           });
         } else if (line.type === 'retardant') {
-          this.stampBrush(cx, cy, 2.2, (idx) => {
+          this.stampBrush(cx, cy, 2.8, (idx) => {
             if (this.state[idx] !== CELL_STATE.WATER && this.state[idx] !== CELL_STATE.ROCK) {
-              this.retardant[idx] = Math.min(1.0, this.retardant[idx] + 0.92);
+              this.retardant[idx] = 1.0;
               if (this.state[idx] === CELL_STATE.BURNING) {
-                this.intensity[idx] *= 0.45;
+                this.intensity[idx] *= 0.35;
+              } else {
+                this.ignitionProgress[idx] *= 0.25;
               }
             }
           });
         } else if (line.type === 'backburn') {
-          this.stampBrush(cx, cy, 1.2, (idx) => {
+          this.stampBrush(cx, cy, 1.4, (idx) => {
             if (this.state[idx] === CELL_STATE.UNBURNED && this.firebreak[idx] < 0.5 && this.fuelRemaining[idx] > 0.1) {
               this.state[idx] = CELL_STATE.BURNING;
               this.ignitionProgress[idx] = 1.0;
-              this.intensity[idx] = 0.42;
+              this.intensity[idx] = 0.48;
               this.isBackburn[idx] = 1;
             }
           });
@@ -517,15 +527,18 @@ export class FireSimulationEngine {
       if (m.type !== 'engine') continue;
       const pt = this.lngLatToGrid(m.lng, m.lat);
       if (!pt) continue;
-      this.stampBrush(pt.x, pt.y, 5.4, (idx) => {
-        this.moistureBoost[idx] = Math.min(1.0, this.moistureBoost[idx] + 0.16 * dtMinutes);
-        if (this.state[idx] === CELL_STATE.BURNING && this.intensity[idx] < 0.85) {
-          this.intensity[idx] -= 0.25 * dtMinutes;
-          if (this.intensity[idx] <= 0.08) {
-            this.state[idx] = this.fuelRemaining[idx] < 0.4 ? CELL_STATE.BURNED : CELL_STATE.UNBURNED;
+      this.stampBrush(pt.x, pt.y, 5.6, (idx) => {
+        this.moistureBoost[idx] = Math.min(1.0, this.moistureBoost[idx] + 0.28 * dtMinutes);
+        if (this.state[idx] === CELL_STATE.BURNING && this.intensity[idx] < 1.18) {
+          this.intensity[idx] -= 0.48 * dtMinutes;
+          if (this.intensity[idx] <= 0.12) {
+            this.state[idx] = this.fuelRemaining[idx] < 0.45 ? CELL_STATE.BURNED : CELL_STATE.UNBURNED;
             this.intensity[idx] = 0;
             this.ignitionProgress[idx] = 0;
+            this.tacticsStopsCount++;
           }
+        } else if (this.state[idx] === CELL_STATE.UNBURNED && this.ignitionProgress[idx] > 0) {
+          this.ignitionProgress[idx] = Math.max(0, this.ignitionProgress[idx] - 0.35 * dtMinutes);
         }
       });
     }
@@ -617,30 +630,40 @@ export class FireSimulationEngine {
             slopeMult = Math.max(0.62, 1 + slopeTan * 0.75);
           }
 
-          // Firebreak resistance (dozer vs handline)
+          // Firebreak resistance (dozer vs handline) — clearly holds surface fronts!
           let barrierMult = 1.0;
           const fb = this.firebreak[nIdx];
           if (fb > 0.05) {
-            // Dozer line (0.94) holds unless extreme wind + high intensity batters it;
-            // Handline (0.68) holds low/moderate intensity but can be breached by head fire
-            const breachPressure = srcIntensity * (1 + windFactor * Math.max(0, cosWind) * 0.4);
+            const breachPressure = srcIntensity * (1 + windFactor * Math.max(0, cosWind) * 0.32);
             if (fb > 0.85) {
-              barrierMult = breachPressure > 2.35 ? 0.14 : 0.008;
+              // Mineral-soil Dozer line stops surface fire cleanly (extreme >3.0 crown runs can slowly creep)
+              if (breachPressure > 3.0) {
+                barrierMult = 0.06;
+              } else {
+                barrierMult = 0.0;
+                this.tacticsStopsCount++;
+              }
             } else {
-              barrierMult = breachPressure > 1.35 ? 0.24 : 0.025;
+              // Handline holds grass, flanks & backing fire; heavy head fires (>1.75) can push through
+              if (breachPressure > 1.75) {
+                barrierMult = 0.14;
+              } else {
+                barrierMult = 0.0;
+                this.tacticsStopsCount++;
+              }
             }
           }
 
-          // Retardant damping (slows spread ~85%, slowly wears down under flame impingement)
+          // Retardant damping (Phos-Chek cuts spread ~94%, holds flanks & slows head fronts visibly)
           const ret = this.retardant[nIdx];
-          const retardantMult = ret > 0.05 ? Math.max(0.08, 1 - ret * 0.90) : 1.0;
+          const retardantMult = ret > 0.05 ? Math.max(0.05, 1 - ret * 0.94) : 1.0;
           if (ret > 0.05) {
-            this.retardant[nIdx] = Math.max(0, ret - 0.018 * srcIntensity * dtMinutes);
+            this.retardant[nIdx] = Math.max(0, ret - 0.008 * srcIntensity * dtMinutes);
           }
 
           // Water drop / engine moisture damping
           const moist = this.moistureBoost[nIdx];
-          const waterMult = moist > 0.05 ? Math.max(0.04, 1 - moist * 0.95) : 1.0;
+          const waterMult = moist > 0.05 ? Math.max(0.02, 1 - moist * 0.97) : 1.0;
 
           // Combine Rothermel-inspired rate of spread
           const rate =
@@ -810,13 +833,24 @@ export class FireSimulationEngine {
           if (isWui) wuiBurned++;
           if (this.intensity[idx] > maxIntensity) maxIntensity = this.intensity[idx];
 
-          // Check if adjacent to unburned fuel
-          const touchesUnburned =
-            this.state[idx - 1] === CELL_STATE.UNBURNED ||
-            this.state[idx + 1] === CELL_STATE.UNBURNED ||
-            this.state[idx - this.width] === CELL_STATE.UNBURNED ||
-            this.state[idx + this.width] === CELL_STATE.UNBURNED;
-          if (touchesUnburned) activeEdgeCells++;
+          // Check if adjacent to unburned fuel (and whether that edge is held by tactics/natural barriers)
+          const nIndices = [idx - 1, idx + 1, idx - this.width, idx + this.width];
+          let touchesOpenFuel = false;
+          let touchesHeldBarrier = false;
+          for (const ni of nIndices) {
+            const nst = this.state[ni];
+            if (nst === CELL_STATE.UNBURNED) {
+              if (this.firebreak[ni] > 0.5 || this.retardant[ni] > 0.35 || this.moistureBoost[ni] > 0.45) {
+                touchesHeldBarrier = true;
+              } else {
+                touchesOpenFuel = true;
+              }
+            } else if (nst === CELL_STATE.WATER || nst === CELL_STATE.ROCK) {
+              touchesHeldBarrier = true;
+            }
+          }
+          if (touchesOpenFuel) activeEdgeCells++;
+          else if (touchesHeldBarrier) containedEdgeCells++;
         } else if (st === CELL_STATE.BURNED) {
           burnedCells++;
           if (isWui) wuiBurned++;
@@ -961,6 +995,7 @@ export class FireSimulationEngine {
       handlineFeetBuilt: Math.round(this.handlineFeetBuilt),
       retardantDrops: this.retardantDrops,
       waterDrops: this.waterDrops,
+      tacticsStopsCount: this.tacticsStopsCount,
       activeEmbersCount: this.activeEmbers.length,
       redFlagWarning,
       haulingChartLevel,

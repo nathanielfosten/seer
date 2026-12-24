@@ -409,12 +409,17 @@ export const WeatherInspectorSheet: React.FC<WeatherInspectorSheetProps> = ({
                 <div className="text-[20px] font-semibold text-[#30d158] tabular-nums tracking-tight mt-0.5">
                   {metrics.containmentPct}%
                 </div>
-                <div className="w-full h-1 rounded-full bg-white/10 mt-2 overflow-hidden">
+                <div className="w-full h-1 rounded-full bg-white/10 mt-1.5 overflow-hidden">
                   <div
                     className="h-full bg-[#30d158] rounded-full transition-all duration-300"
                     style={{ width: `${metrics.containmentPct}%` }}
                   />
                 </div>
+                {metrics.tacticsStopsCount > 0 && (
+                  <div className="text-[10.5px] text-[#30d158]/85 mt-1 tabular-nums">
+                    Line holding flames
+                  </div>
+                )}
               </div>
 
               <div className="p-3 rounded-2xl glass-subtle">

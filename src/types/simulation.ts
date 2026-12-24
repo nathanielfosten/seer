@@ -17,6 +17,8 @@ export const CELL_STATE = {
   ROCK: 4,
 } as const;
 
+export type SimulationMode = 'historical-replay' | 'test-fire';
+
 export type TacticalTool =
   | 'pan'
   | 'ignite'
@@ -194,6 +196,7 @@ export interface SimulationMetrics {
   handlineFeetBuilt: number;
   retardantDrops: number;
   waterDrops: number;
+  tacticsStopsCount: number;
   activeEmbersCount: number;
   redFlagWarning: boolean;
   haulingChartLevel: 1 | 2 | 3 | 4;

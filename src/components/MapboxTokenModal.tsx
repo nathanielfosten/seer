@@ -38,7 +38,7 @@ export const MapboxTokenModal: React.FC<MapboxTokenModalProps> = ({
       <div className="w-full max-w-md rounded-3xl glass-surface animate-glass-in overflow-hidden">
         <div className="flex items-center justify-between px-6 py-5 border-b border-white/[0.08]">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-2xl bg-white/10 text-white flex items-center justify-center">
+            <div className="w-9 h-9 rounded-2xl bg-[#818cf8]/20 text-[#c4b5fd] flex items-center justify-center">
               <KeyRound className="w-4 h-4" />
             </div>
             <div>
@@ -86,7 +86,7 @@ export const MapboxTokenModal: React.FC<MapboxTokenModalProps> = ({
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               placeholder="pk.eyJ1Ijoi..."
-              className="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.06] border border-white/12 focus:border-[#0a84ff] focus:outline-none font-mono text-[12px] text-white placeholder:text-white/30"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.06] border border-white/12 focus:border-[#818cf8] focus:outline-none font-mono text-[12px] text-white placeholder:text-white/30"
             />
           </div>
 

@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Flame,
   ChevronDown,
   Wind,
   SlidersHorizontal,
@@ -8,10 +7,14 @@ import {
   AlertTriangle,
   Radio,
   Award,
+  History,
+  FlaskConical,
 } from 'lucide-react';
+import { SeerOrbIcon } from './SeerOrbIcon';
 import {
   RadioAlert,
   SimulationMetrics,
+  SimulationMode,
   WeatherState,
   WildfireScenario,
 } from '../types/simulation';
@@ -19,6 +22,8 @@ import { compassLabel, formatSimTime } from '../utils/geo';
 
 interface FloatingTopBarProps {
   scenario: WildfireScenario;
+  mode: SimulationMode;
+  replayAcres: number;
   weather: WeatherState;
   metrics: SimulationMetrics;
   scenarioOpen: boolean;
@@ -32,6 +37,8 @@ interface FloatingTopBarProps {
 
 export const FloatingTopBar: React.FC<FloatingTopBarProps> = ({
   scenario,
+  mode,
+  replayAcres,
   weather,
   metrics,
   scenarioOpen,
@@ -42,11 +49,13 @@ export const FloatingTopBar: React.FC<FloatingTopBarProps> = ({
   activeAlert,
   onDismissAlert,
 }) => {
-  const showCriticalBanner = metrics.safetyZoneThreatened || metrics.evacZoneBreached;
+  const isReplay = mode === 'historical-replay';
+  const showCriticalBanner =
+    !isReplay && (metrics.safetyZoneThreatened || metrics.evacZoneBreached);
 
   return (
     <div className="pointer-events-none fixed top-4 inset-x-4 z-30 flex items-start justify-between gap-3">
-      {/* Left Capsule: Brand + Scenario Switcher */}
+      {/* Left Capsule: Brand + Mode Badge + Scenario Switcher */}
       <div className="pointer-events-auto flex items-center gap-2">
         <button
           onClick={onToggleScenario}
@@ -54,15 +63,34 @@ export const FloatingTopBar: React.FC<FloatingTopBarProps> = ({
             scenarioOpen ? 'ring-1 ring-white/25 bg-white/[0.11]' : ''
           }`}
         >
-          <div className="w-7 h-7 rounded-full bg-gradient-to-b from-[#ff7a2f] to-[#ff3b30] flex items-center justify-center shadow-inner">
-            <Flame className="w-3.5 h-3.5 text-white fill-white/20" />
+          <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#38bdf8]/22 to-[#a855f7]/28 border border-[#c4b5fd]/30 flex items-center justify-center text-[#c7d2fe]">
+            <SeerOrbIcon className="w-[18px] h-[18px]" />
           </div>
           <div className="flex items-center gap-2 text-left">
-            <span className="text-[13.5px] font-semibold tracking-tight text-white/95 lowercase">
+            <span className="text-[13.5px] font-semibold tracking-tight bg-gradient-to-r from-[#bae6fd] via-[#c7d2fe] to-[#e9d5ff] bg-clip-text text-transparent lowercase">
               seer
             </span>
             <span className="w-px h-3.5 bg-white/15" />
-            <span className="text-[13px] font-medium text-white/75 max-w-[170px] truncate">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                isReplay
+                  ? 'bg-[#a855f7]/22 text-[#d8b4fe]'
+                  : 'bg-[#38bdf8]/20 text-[#7dd3fc]'
+              }`}
+            >
+              {isReplay ? (
+                <>
+                  <History className="w-2.5 h-2.5" />
+                  Historical
+                </>
+              ) : (
+                <>
+                  <FlaskConical className="w-2.5 h-2.5" />
+                  Test Fire
+                </>
+              )}
+            </span>
+            <span className="text-[13px] font-medium text-white/80 max-w-[155px] truncate hidden sm:inline">
               {scenario.name}
             </span>
           </div>
@@ -73,20 +101,20 @@ export const FloatingTopBar: React.FC<FloatingTopBarProps> = ({
           />
         </button>
 
-        {/* Subtle Debrief pill once fire has progressed */}
-        {metrics.acresBurned > 0 && (
+        {/* Debrief pill in Test Fire mode once fire has progressed */}
+        {!isReplay && metrics.acresBurned > 0 && (
           <button
             onClick={onOpenDebrief}
             title="After-Action Debrief"
             className="glass-pill h-11 px-3.5 rounded-full hidden lg:inline-flex items-center gap-1.5 text-[12px] font-medium text-white/80 hover:text-white hover:bg-white/[0.09] transition-all cursor-pointer"
           >
-            <Award className="w-3.5 h-3.5 text-[#64d2ff]" />
+            <Award className="w-3.5 h-3.5 text-[#a78bfa]" />
             <span>Debrief</span>
           </button>
         )}
       </div>
 
-      {/* Center Dynamic Island Notification Pill (only when an alert or safety warning is active) */}
+      {/* Center Dynamic Island Notification Pill */}
       <div className="pointer-events-auto flex-1 flex justify-center min-w-0 max-w-md mx-auto">
         {showCriticalBanner ? (
           <div className="glass-pill px-4 py-2 rounded-full flex items-center gap-2.5 border-[#ff453a]/50 bg-[#2a0c0c]/85 animate-glass-in max-w-full">
@@ -127,7 +155,7 @@ export const FloatingTopBar: React.FC<FloatingTopBarProps> = ({
         ) : null}
       </div>
 
-      {/* Right Capsule: Calm Glanceable Telemetry + Inspector Toggle */}
+      {/* Right Capsule: Glanceable Telemetry + Weather/Behavior Inspector Toggle */}
       <div className="pointer-events-auto flex items-center">
         <button
           onClick={onToggleInspector}
@@ -136,35 +164,37 @@ export const FloatingTopBar: React.FC<FloatingTopBarProps> = ({
             inspectorOpen ? 'ring-1 ring-white/25 bg-white/[0.11]' : ''
           }`}
         >
-          {/* Acres */}
           <div className="flex items-baseline gap-1 tabular-nums">
             <span className="text-[13px] font-semibold text-white">
-              {metrics.acresBurned.toLocaleString()}
+              {(isReplay ? replayAcres : metrics.acresBurned).toLocaleString()}
             </span>
-            <span className="text-[11px] text-white/45">ac</span>
+            <span className="text-[11px] text-white/45">
+              {isReplay ? 'hist ac' : 'ac'}
+            </span>
           </div>
 
-          <span className="w-px h-3.5 bg-white/12 hidden sm:block" />
-
-          {/* Containment */}
-          <div className="hidden sm:flex items-baseline gap-1 tabular-nums">
-            <span
-              className={`text-[13px] font-semibold ${
-                metrics.containmentPct >= 50 ? 'text-[#30d158]' : 'text-white/90'
-              }`}
-            >
-              {metrics.containmentPct}%
-            </span>
-            <span className="text-[11px] text-white/45">held</span>
-          </div>
+          {!isReplay && (
+            <>
+              <span className="w-px h-3.5 bg-white/12 hidden sm:block" />
+              <div className="hidden sm:flex items-baseline gap-1 tabular-nums">
+                <span
+                  className={`text-[13px] font-semibold ${
+                    metrics.containmentPct >= 50 ? 'text-[#30d158]' : 'text-white/90'
+                  }`}
+                >
+                  {metrics.containmentPct}%
+                </span>
+                <span className="text-[11px] text-white/45">held</span>
+              </div>
+            </>
+          )}
 
           <span className="w-px h-3.5 bg-white/12" />
 
-          {/* Wind */}
           <div className="flex items-center gap-1.5 tabular-nums">
             {metrics.redFlagWarning ? (
               <span
-                title="Red Flag Warning (High Wind & Low RH)"
+                title="Red Flag Warning"
                 className="w-2 h-2 rounded-full bg-[#ff453a] animate-pulse"
               />
             ) : (
@@ -182,7 +212,7 @@ export const FloatingTopBar: React.FC<FloatingTopBarProps> = ({
 
           <SlidersHorizontal
             className={`w-3.5 h-3.5 transition-colors ${
-              inspectorOpen ? 'text-[#64d2ff]' : 'text-white/60'
+              inspectorOpen ? 'text-[#a78bfa]' : 'text-white/60'
             }`}
           />
         </button>

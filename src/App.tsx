@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { WILDFIRE_SCENARIOS } from './data/scenarios';
 import { FireSimulationEngine, computePolylineFeet } from './engine/fireEngine';
 import {
@@ -7,6 +7,7 @@ import {
   MapStyleKey,
   RadioAlert,
   SimulationMetrics,
+  SimulationMode,
   TacticalLine,
   TacticalMarker,
   TacticalTool,
@@ -26,6 +27,10 @@ import { AfterActionModal } from './components/AfterActionModal';
 const TOKEN_STORAGE_KEY = 'seer_mapbox_token';
 const SPEED_STEPS = [1, 2, 5, 10] as const;
 
+// Boot into an interactive Test Fire basin by default so tools are immediately live
+const DEFAULT_SCENARIO =
+  WILDFIRE_SCENARIOS.find((s) => !s.isHistorical) ?? WILDFIRE_SCENARIOS[0];
+
 type UndoEntry =
   | { kind: 'line'; id: string }
   | { kind: 'marker'; id: string }
@@ -41,11 +46,53 @@ function getInitialToken(): string {
   }
 }
 
+/** Compute exact historical weather state at any minute along a historical replay timeline */
+function computeHistoricalWeatherAt(sc: WildfireScenario, minutes: number): {
+  weather: WeatherState;
+  triggered: Set<number>;
+  latestEventIndex: number;
+} {
+  let w: WeatherState = { ...sc.initialWeather };
+  const triggered = new Set<number>();
+  let latestEventIndex = -1;
+  sc.weatherTimeline.forEach((ev, idx) => {
+    if (minutes >= ev.atMinutes) {
+      w = { ...w, ...ev.changes };
+      triggered.add(idx);
+      latestEventIndex = idx;
+    }
+  });
+  return { weather: w, triggered, latestEventIndex };
+}
+
+/** Interpolate historical acres burned for smooth Historical Replay scrubber */
+function computeHistoricalAcresAt(sc: WildfireScenario, minutes: number): number {
+  if (minutes <= 0 || sc.historicalPerimeters.length === 0) return 0;
+  const pts = [
+    { atMinutes: 0, acres: 0 },
+    ...sc.historicalPerimeters.map((p) => ({ atMinutes: p.atMinutes, acres: p.acres })),
+  ].sort((a, b) => a.atMinutes - b.atMinutes);
+
+  if (minutes >= pts[pts.length - 1].atMinutes) return pts[pts.length - 1].acres;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    if (minutes >= a.atMinutes && minutes <= b.atMinutes) {
+      const t = (minutes - a.atMinutes) / Math.max(1, b.atMinutes - a.atMinutes);
+      return Math.round(a.acres + (b.acres - a.acres) * t);
+    }
+  }
+  return 0;
+}
+
 export function App() {
-  const [scenario, setScenario] = useState<WildfireScenario>(WILDFIRE_SCENARIOS[0]);
+  const [scenario, setScenario] = useState<WildfireScenario>(DEFAULT_SCENARIO);
+  const [mode, setMode] = useState<SimulationMode>('test-fire');
+  const [replayMinutes, setReplayMinutes] = useState(0);
+
   const engineRef = useRef<FireSimulationEngine | null>(null);
   if (!engineRef.current) {
-    engineRef.current = new FireSimulationEngine(WILDFIRE_SCENARIOS[0]);
+    engineRef.current = new FireSimulationEngine(DEFAULT_SCENARIO);
   }
   const engine = engineRef.current;
 
@@ -54,7 +101,6 @@ export function App() {
   const [mapboxError, setMapboxError] = useState<string | null>(null);
   const [debriefOpen, setDebriefOpen] = useState(false);
 
-  // Calm progressive-disclosure floating sheets (all collapsed on initial load!)
   const [scenarioOpen, setScenarioOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
@@ -62,7 +108,7 @@ export function App() {
 
   const [mapStyle, setMapStyle] = useState<MapStyleKey>('satellite');
   const [activeTool, setActiveTool] = useState<TacticalTool>('pan');
-  const [weather, setWeather] = useState<WeatherState>({ ...WILDFIRE_SCENARIOS[0].initialWeather });
+  const [weather, setWeather] = useState<WeatherState>({ ...DEFAULT_SCENARIO.initialWeather });
   const [autoWeatherTimeline, setAutoWeatherTimeline] = useState(true);
   const [triggeredEvents, setTriggeredEvents] = useState<Set<number>>(new Set());
 
@@ -89,7 +135,7 @@ export function App() {
   const [history, setHistory] = useState<TelemetryPoint[]>([]);
 
   const [metrics, setMetrics] = useState<SimulationMetrics>(() =>
-    engine.computeMetrics(WILDFIRE_SCENARIOS[0].initialWeather, [], [])
+    engine.computeMetrics(DEFAULT_SCENARIO.initialWeather, [], [])
   );
 
   // Latest refs for animation loop
@@ -101,6 +147,8 @@ export function App() {
   evacZonesRef.current = evacZones;
   const scenarioRef = useRef(scenario);
   scenarioRef.current = scenario;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   const autoWeatherRef = useRef(autoWeatherTimeline);
   autoWeatherRef.current = autoWeatherTimeline;
   const triggeredEventsRef = useRef(triggeredEvents);
@@ -108,6 +156,20 @@ export function App() {
   const simSpeedRef = useRef(simSpeed);
   simSpeedRef.current = simSpeed;
   const lastHistoryMinRef = useRef(-10);
+  const lastReplayEventRef = useRef(-1);
+
+  const replayMaxMinutes = useMemo(() => {
+    if (scenario.historicalPerimeters.length === 0) return 360;
+    return Math.max(
+      240,
+      ...scenario.historicalPerimeters.map((p) => p.atMinutes)
+    );
+  }, [scenario]);
+
+  const replayAcres = useMemo(
+    () => (mode === 'historical-replay' ? computeHistoricalAcresAt(scenario, replayMinutes) : 0),
+    [mode, scenario, replayMinutes]
+  );
 
   const pushAlert = useCallback(
     (title: string, message: string, severity: RadioAlert['severity'], simMin?: number) => {
@@ -122,7 +184,7 @@ export function App() {
     [engine]
   );
 
-  // Auto-fade non-critical toast notifications after 5.5s so the map stays serene
+  // Auto-fade non-critical toast notifications after 5.5s
   useEffect(() => {
     if (!activeAlert || activeAlert.severity === 'critical') return;
     const timer = setTimeout(() => {
@@ -180,7 +242,32 @@ export function App() {
     [pushAlert]
   );
 
-  // Main simulation loop
+  // Scrub Historical Replay Timeline
+  const applyReplayTime = useCallback(
+    (targetMinutes: number) => {
+      const clamped = Math.max(0, Math.min(replayMaxMinutes, targetMinutes));
+      setReplayMinutes(clamped);
+      const { weather: histW, triggered, latestEventIndex } = computeHistoricalWeatherAt(
+        scenarioRef.current,
+        clamped
+      );
+      setWeather(histW);
+      weatherRef.current = histW;
+      setTriggeredEvents(triggered);
+      triggeredEventsRef.current = triggered;
+
+      if (latestEventIndex !== lastReplayEventRef.current && latestEventIndex >= 0) {
+        lastReplayEventRef.current = latestEventIndex;
+        const ev = scenarioRef.current.weatherTimeline[latestEventIndex];
+        pushAlert(ev.title, ev.description, ev.severity, ev.atMinutes);
+      } else if (latestEventIndex < 0) {
+        lastReplayEventRef.current = -1;
+      }
+    },
+    [replayMaxMinutes, pushAlert]
+  );
+
+  // Main Animation Loop (handles BOTH Historical Replay and Live Test Fire)
   useEffect(() => {
     if (!isPlaying) return;
 
@@ -188,7 +275,25 @@ export function App() {
     let lastFrameTime = performance.now();
     let uiAccum = 0;
 
-    const tick = (now: number) => {
+    if (mode === 'historical-replay') {
+      let currentReplay = replayMinutes;
+      const tickReplay = (now: number) => {
+        const dtSec = Math.min(0.1, (now - lastFrameTime) / 1000);
+        lastFrameTime = now;
+        currentReplay += dtSec * 18; // ~20 seconds for full 6-hour historical replay
+        if (currentReplay >= replayMaxMinutes) {
+          applyReplayTime(replayMaxMinutes);
+          setIsPlaying(false);
+          return;
+        }
+        applyReplayTime(currentReplay);
+        animId = requestAnimationFrame(tickReplay);
+      };
+      animId = requestAnimationFrame(tickReplay);
+      return () => cancelAnimationFrame(animId);
+    }
+
+    const tickSim = (now: number) => {
       const dtSec = Math.min(0.1, (now - lastFrameTime) / 1000);
       lastFrameTime = now;
 
@@ -209,23 +314,36 @@ export function App() {
         setRenderTick((t) => t + 1);
       }
 
-      animId = requestAnimationFrame(tick);
+      animId = requestAnimationFrame(tickSim);
     };
 
-    animId = requestAnimationFrame(tick);
+    animId = requestAnimationFrame(tickSim);
     return () => cancelAnimationFrame(animId);
-  }, [isPlaying, engine, processWeatherTimeline, refreshMetricsAndCanvas]);
+  }, [
+    isPlaying,
+    mode,
+    engine,
+    replayMaxMinutes,
+    applyReplayTime,
+    processWeatherTimeline,
+    refreshMetricsAndCanvas,
+  ]);
 
   const handleSelectScenario = useCallback(
-    (sc: WildfireScenario) => {
+    (sc: WildfireScenario, targetMode: SimulationMode) => {
+      const resolvedMode: SimulationMode = sc.isHistorical ? targetMode : 'test-fire';
       setIsPlaying(false);
       setScenario(sc);
+      setMode(resolvedMode);
+      modeRef.current = resolvedMode;
       engine.loadScenario(sc);
 
       const initW = { ...sc.initialWeather };
       setWeather(initW);
       weatherRef.current = initW;
 
+      setReplayMinutes(0);
+      lastReplayEventRef.current = -1;
       setIgnitionPoints([]);
       setTacticalLines([]);
       setMarkers([]);
@@ -235,16 +353,37 @@ export function App() {
       triggeredEventsRef.current = new Set();
       setHistory([]);
       lastHistoryMinRef.current = -10;
-      setActiveAlert(null);
       setActiveTool('pan');
       setMetrics(engine.computeMetrics(initW, [], []));
       setRenderTick((t) => t + 1);
+
+      if (resolvedMode === 'historical-replay') {
+        pushAlert(
+          `${sc.name} Replay`,
+          'Press Play or scrub the timeline to review historical fire progression.',
+          'info',
+          0
+        );
+      } else {
+        pushAlert(
+          `${sc.name} — Test Fire`,
+          'Place containment tools or press Ignite to run an interactive fire.',
+          'info',
+          0
+        );
+      }
     },
-    [engine]
+    [engine, pushAlert]
   );
 
   const handleReset = useCallback(() => {
     setIsPlaying(false);
+    if (modeRef.current === 'historical-replay') {
+      applyReplayTime(0);
+      setActiveAlert(null);
+      return;
+    }
+
     engine.resetGrid();
     engine.rebuildTacticalLines(tacticalLines);
 
@@ -257,42 +396,46 @@ export function App() {
     setHistory([]);
     lastHistoryMinRef.current = -10;
     pushAlert(
-      'Simulation Reset',
+      'Test Fire Reset',
       tacticalLines.length > 0 ? 'Drawn containment plan preserved for re-testing.' : 'Restored to T+00:00.',
       'info',
       0
     );
     refreshMetricsAndCanvas(true);
-  }, [engine, tacticalLines, scenario, pushAlert, refreshMetricsAndCanvas]);
+  }, [engine, tacticalLines, scenario, applyReplayTime, pushAlert, refreshMetricsAndCanvas]);
 
   const handleIgnite = useCallback(
     (lng: number, lat: number) => {
+      if (modeRef.current !== 'test-fire') return;
       const ok = engine.igniteAt(lng, lat, 2, false);
       if (!ok) {
         pushAlert('Outside Burnable Fuel', 'Click inside the dashed sector on vegetation or WUI.', 'warning');
         return;
       }
       setIgnitionPoints((prev) => [...prev, [lng, lat]]);
-      pushAlert('Ignition Point Active', `${lat.toFixed(3)}°N, ${Math.abs(lng).toFixed(3)}°W`, 'warning');
+      pushAlert('Test Fire Ignited', `${lat.toFixed(3)}°N, ${Math.abs(lng).toFixed(3)}°W`, 'warning');
+      setIsPlaying(true);
       refreshMetricsAndCanvas(true);
     },
     [engine, pushAlert, refreshMetricsAndCanvas]
   );
 
   const handleIgniteOrigin = useCallback(() => {
+    if (modeRef.current !== 'test-fire') return;
     const [lng, lat] = scenario.defaultIgnition;
     engine.igniteAt(lng, lat, 2, false);
     setIgnitionPoints((prev) => [...prev, [lng, lat]]);
-    pushAlert(`${scenario.name} Ignited`, 'Monitor wind direction and deploy containment lines.', 'warning');
+    pushAlert(`${scenario.name} Ignited`, 'Deploy containment lines, aerial drops, or crews to stop spread.', 'warning');
     setIsPlaying(true);
     refreshMetricsAndCanvas(true);
   }, [engine, scenario, pushAlert, refreshMetricsAndCanvas]);
 
   const handleWaterDrop = useCallback(
     (lng: number, lat: number) => {
-      const ok = engine.applyWaterDrop(lng, lat, 4);
+      if (modeRef.current !== 'test-fire') return;
+      const ok = engine.applyWaterDrop(lng, lat, 5.2);
       if (ok) {
-        pushAlert('Water Drop Delivered', 'Flames cooled and local moisture increased.', 'info');
+        pushAlert('Water Drop Delivered', 'Active flames cooled and local fuel moistened.', 'info');
         refreshMetricsAndCanvas(false);
       }
     },
@@ -301,6 +444,7 @@ export function App() {
 
   const handleAddLine = useCallback(
     (type: TacticalLine['type'], coords: [number, number][]) => {
+      if (modeRef.current !== 'test-fire') return;
       const lengthFeet = computePolylineFeet(coords);
       const newLine: TacticalLine = {
         id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -327,6 +471,7 @@ export function App() {
 
   const handleAddMarker = useCallback(
     (type: TacticalMarker['type'], lng: number, lat: number) => {
+      if (modeRef.current !== 'test-fire') return;
       const count = markersRef.current.filter((m) => m.type === type).length + 1;
       const labels: Record<TacticalMarker['type'], string> = {
         engine: `Engine ${count}`,
@@ -345,7 +490,7 @@ export function App() {
       };
       setMarkers((prev) => [...prev, newMarker]);
       setUndoStack((prev) => [...prev, { kind: 'marker', id: newMarker.id }]);
-      pushAlert(`${labels[type]} Deployed`, 'Active on tactical map.', 'info');
+      pushAlert(`${labels[type]} Deployed`, 'Actively responding on tactical map.', 'info');
       refreshMetricsAndCanvas(false);
     },
     [engine, pushAlert, refreshMetricsAndCanvas]
@@ -353,6 +498,7 @@ export function App() {
 
   const handleAddEvacZone = useCallback(
     (coords: [number, number][]) => {
+      if (modeRef.current !== 'test-fire') return;
       const count = evacZonesRef.current.length + 1;
       const zone: EvacuationZone = {
         id: `evac-${Date.now()}`,
@@ -453,6 +599,7 @@ export function App() {
     const payload = {
       app: 'seer — Wildfire Simulation & Tactical Command',
       exportedAt: new Date().toISOString(),
+      mode,
       scenarioId: scenario.id,
       scenarioName: scenario.name,
       simMinutes: engine.simMinutes,
@@ -471,7 +618,7 @@ export function App() {
     a.click();
     URL.revokeObjectURL(url);
     pushAlert('Plan Exported', `seer-plan-${scenario.id}.json`, 'info');
-  }, [scenario, engine.simMinutes, weather, ignitionPoints, tacticalLines, markers, evacZones, metrics, pushAlert]);
+  }, [mode, scenario, engine.simMinutes, weather, ignitionPoints, tacticalLines, markers, evacZones, metrics, pushAlert]);
 
   const handleMapboxError = useCallback((msg: string) => {
     setMapboxError(msg);
@@ -481,7 +628,7 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.code === 'Space' && ignitionPoints.length > 0) {
+      if (e.code === 'Space' && (modeRef.current === 'historical-replay' || ignitionPoints.length > 0)) {
         e.preventDefault();
         setIsPlaying((p) => !p);
       }
@@ -492,6 +639,7 @@ export function App() {
 
   const hasMapboxToken = Boolean(mapboxToken && mapboxToken.trim().startsWith('pk.'));
   const planCount = tacticalLines.length + markers.length + evacZones.length;
+  const activeSimMinutes = mode === 'historical-replay' ? replayMinutes : metrics.simMinutes;
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#07090d] text-white">
@@ -499,10 +647,12 @@ export function App() {
       <div className="fixed inset-0 z-0">
         <TacticalMap
           scenario={scenario}
+          mode={mode}
+          replayMinutes={replayMinutes}
           engine={engine}
           mapboxToken={mapboxToken}
           mapStyle={mapStyle}
-          activeTool={activeTool}
+          activeTool={mode === 'historical-replay' ? 'pan' : activeTool}
           weather={weather}
           layers={layers}
           tacticalLines={tacticalLines}
@@ -524,6 +674,8 @@ export function App() {
       {/* Minimal Floating Top Glass Capsules */}
       <FloatingTopBar
         scenario={scenario}
+        mode={mode}
+        replayAcres={replayAcres}
         weather={weather}
         metrics={metrics}
         scenarioOpen={scenarioOpen}
@@ -543,7 +695,8 @@ export function App() {
         isOpen={scenarioOpen}
         scenarios={WILDFIRE_SCENARIOS}
         activeScenario={scenario}
-        simMinutes={metrics.simMinutes}
+        mode={mode}
+        simMinutes={activeSimMinutes}
         triggeredEventIndices={triggeredEvents}
         onSelectScenario={handleSelectScenario}
         onOpenDebrief={() => setDebriefOpen(true)}
@@ -581,11 +734,13 @@ export function App() {
         onClose={() => setLayersOpen(false)}
       />
 
-      {/* Apple-Style Floating Bottom Dock */}
+      {/* Apple-Style Floating Bottom Dock (adapts cleanly to Historical Replay vs Live Test Fire) */}
       <FloatingDock
+        mode={mode}
         isPlaying={isPlaying}
         hasIgnition={ignitionPoints.length > 0}
-        simMinutes={metrics.simMinutes}
+        simMinutes={activeSimMinutes}
+        replayMaxMinutes={replayMaxMinutes}
         simSpeed={simSpeed}
         activeTool={activeTool}
         canUndo={undoStack.length > 0}
@@ -593,6 +748,11 @@ export function App() {
         planCount={planCount}
         onIgniteOrigin={handleIgniteOrigin}
         onTogglePlay={() => setIsPlaying((p) => !p)}
+        onScrubReplay={(mins) => {
+          setIsPlaying(false);
+          applyReplayTime(mins);
+        }}
+        onSwitchToTestFire={() => handleSelectScenario(scenario, 'test-fire')}
         onStepForward={handleStepForward}
         onReset={handleReset}
         onCycleSpeed={handleCycleSpeed}

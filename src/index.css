@@ -48,6 +48,17 @@
   border: 1px solid rgba(255, 255, 255, 0.075);
 }
 
+.seer-brand-btn {
+  background: linear-gradient(135deg, #38bdf8 0%, #818cf8 52%, #a855f7 100%);
+  box-shadow:
+    0 6px 20px rgba(129, 140, 248, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.seer-brand-btn:hover {
+  filter: brightness(1.08);
+}
+
 /* Whisper-thin macOS scrollbars */
 ::-webkit-scrollbar {
   width: 5px;

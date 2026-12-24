@@ -59,7 +59,7 @@ export const AfterActionModal: React.FC<AfterActionModalProps> = ({
       <div className="w-full max-w-lg rounded-3xl glass-surface animate-glass-in overflow-hidden">
         <div className="flex items-center justify-between px-6 py-5 border-b border-white/[0.08]">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-2xl bg-[#0a84ff]/20 text-[#64d2ff] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-2xl bg-[#818cf8]/20 text-[#a78bfa] flex items-center justify-center">
               <Award className="w-5 h-5" />
             </div>
             <div>
@@ -91,7 +91,7 @@ export const AfterActionModal: React.FC<AfterActionModalProps> = ({
                 {grade}
               </div>
             </div>
-            <div className="text-[34px] font-semibold text-[#ff7a2f] tabular-nums tracking-tight">
+            <div className="text-[34px] font-semibold bg-gradient-to-r from-[#7dd3fc] to-[#c084fc] bg-clip-text text-transparent tabular-nums tracking-tight">
               {score}
               <span className="text-[15px] text-white/35 font-normal">/100</span>
             </div>

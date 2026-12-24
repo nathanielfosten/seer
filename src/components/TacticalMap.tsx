@@ -8,6 +8,7 @@ import {
   FuelTypeId,
   LayerVisibility,
   MapStyleKey,
+  SimulationMode,
   TacticalLine,
   TacticalMarker,
   TacticalTool,
@@ -23,6 +24,8 @@ maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 interface TacticalMapProps {
   scenario: WildfireScenario;
+  mode: SimulationMode;
+  replayMinutes: number;
   engine: FireSimulationEngine;
   mapboxToken: string;
   mapStyle: MapStyleKey;
@@ -129,6 +132,8 @@ function markerBadgeHtml(m: TacticalMarker): string {
 
 export const TacticalMap: React.FC<TacticalMapProps> = ({
   scenario,
+  mode,
+  replayMinutes,
   engine,
   mapboxToken,
   mapStyle,
@@ -345,7 +350,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
         });
       }
 
-      // 3. Historical Fire Progression Perimeters
+      // 3. Historical Fire Progression Perimeters (interactive opacity for Historical Replay vs subtle reference in Test Fire)
       if (!map.getSource('historical-perimeters')) {
         map.addSource('historical-perimeters', {
           type: 'geojson',
@@ -357,7 +362,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
           source: 'historical-perimeters',
           paint: {
             'fill-color': ['get', 'color'],
-            'fill-opacity': 0.08,
+            'fill-opacity': ['coalesce', ['get', 'fillOpacity'], 0.08],
           },
         });
         map.addLayer({
@@ -366,9 +371,9 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
           source: 'historical-perimeters',
           paint: {
             'line-color': ['get', 'color'],
-            'line-width': 2.2,
+            'line-width': ['coalesce', ['get', 'lineWidth'], 2.2],
             'line-dasharray': [3, 2],
-            'line-opacity': 0.88,
+            'line-opacity': ['coalesce', ['get', 'lineOpacity'], 0.85],
           },
         });
       }
@@ -773,73 +778,101 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     }
   }, [layers.terrain3D, useMapbox, mapReadyVersion]);
 
-  // Render simulation grid to offscreen canvas on every tick or layer change
+  // Render simulation grid to offscreen canvas (hidden during Historical Replay unless Fuel Map is toggled)
   useEffect(() => {
     const simCanvas = simCanvasRef.current;
     if (!simCanvas) return;
     engine.renderToCanvas(simCanvas, {
-      showFire: layers.fireOverlay,
+      showFire: mode === 'test-fire' && layers.fireOverlay,
       showFuelMap: layers.fuelMap,
       timeSec: performance.now() / 1000,
     });
     // Trigger repaint in case animate frame is paused
     mapRef.current?.triggerRepaint();
-  }, [engine, renderTick, layers.fireOverlay, layers.fuelMap, mapReadyVersion]);
+  }, [engine, mode, renderTick, layers.fireOverlay, layers.fuelMap, mapReadyVersion]);
 
   // Sync Historical Perimeters, Tactical Lines, Evacuation Zones & Engine Rings to GeoJSON layers
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReadyRef.current) return;
 
-    // Historical Perimeters
+    // Historical Perimeters — animated progression fill in Historical Replay, clean reference outline in Test Fire
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const histSrc = map.getSource('historical-perimeters') as any;
     if (histSrc?.setData) {
+      const showHist = mode === 'historical-replay' || layers.historicalPerimeters;
       histSrc.setData({
         type: 'FeatureCollection',
-        features: layers.historicalPerimeters
-          ? scenario.historicalPerimeters.map((hp) => ({
-              type: 'Feature',
-              properties: { id: hp.id, label: hp.label, color: hp.color },
-              geometry: { type: 'Polygon', coordinates: [hp.coordinates] },
-            }))
+        features: showHist
+          ? scenario.historicalPerimeters.map((hp) => {
+              if (mode === 'historical-replay') {
+                const reached = replayMinutes >= hp.atMinutes;
+                const progress = Math.max(0, Math.min(1, replayMinutes / Math.max(1, hp.atMinutes)));
+                return {
+                  type: 'Feature',
+                  properties: {
+                    id: hp.id,
+                    label: hp.label,
+                    color: hp.color,
+                    fillOpacity: reached ? 0.28 : progress > 0.35 ? 0.08 : 0.02,
+                    lineOpacity: reached ? 0.96 : 0.32,
+                    lineWidth: reached ? 2.8 : 1.5,
+                  },
+                  geometry: { type: 'Polygon', coordinates: [hp.coordinates] },
+                };
+              }
+              return {
+                type: 'Feature',
+                properties: {
+                  id: hp.id,
+                  label: hp.label,
+                  color: hp.color,
+                  fillOpacity: 0.06,
+                  lineOpacity: 0.72,
+                  lineWidth: 2.0,
+                },
+                geometry: { type: 'Polygon', coordinates: [hp.coordinates] },
+              };
+            })
           : [],
       });
     }
 
-    // Tactical Lines
+    // Tactical Lines (only in Test Fire mode)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const linesSrc = map.getSource('tactical-lines') as any;
     if (linesSrc?.setData) {
       linesSrc.setData({
         type: 'FeatureCollection',
-        features: layers.tacticalPlan
-          ? tacticalLines.map((l) => ({
-              type: 'Feature',
-              properties: { id: l.id, type: l.type },
-              geometry: { type: 'LineString', coordinates: l.coordinates },
-            }))
-          : [],
+        features:
+          mode === 'test-fire' && layers.tacticalPlan
+            ? tacticalLines.map((l) => ({
+                type: 'Feature',
+                properties: { id: l.id, type: l.type },
+                geometry: { type: 'LineString', coordinates: l.coordinates },
+              }))
+            : [],
       });
     }
 
-    // Evacuation Zones
+    // Evacuation Zones (only in Test Fire mode)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const evacSrc = map.getSource('evac-zones') as any;
     if (evacSrc?.setData) {
       evacSrc.setData({
         type: 'FeatureCollection',
-        features: layers.tacticalPlan
-          ? evacZones.map((z) => ({
-              type: 'Feature',
-              properties: { id: z.id, label: z.label, status: z.status },
-              geometry: { type: 'Polygon', coordinates: [z.coordinates] },
-            }))
-          : [],
+        features:
+          mode === 'test-fire' && layers.tacticalPlan
+            ? evacZones.map((z) => ({
+                type: 'Feature',
+                properties: { id: z.id, label: z.label, status: z.status },
+                geometry: { type: 'Polygon', coordinates: [z.coordinates] },
+              }))
+            : [],
       });
     }
 
-    // Engine Crew defense radius rings
+    // Engine Crew defense radius rings (only in Test Fire mode)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const engSrc = map.getSource('engine-rings') as any;
     if (engSrc?.setData) {
@@ -847,19 +880,22 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
       const ringRadiusM = avgCellM * 5.6;
       engSrc.setData({
         type: 'FeatureCollection',
-        features: layers.tacticalPlan
-          ? markers
-              .filter((m) => m.type === 'engine')
-              .map((m) => ({
-                type: 'Feature',
-                properties: { id: m.id },
-                geometry: { type: 'Polygon', coordinates: [makeCircleRing(m.lng, m.lat, ringRadiusM)] },
-              }))
-          : [],
+        features:
+          mode === 'test-fire' && layers.tacticalPlan
+            ? markers
+                .filter((m) => m.type === 'engine')
+                .map((m) => ({
+                  type: 'Feature',
+                  properties: { id: m.id },
+                  geometry: { type: 'Polygon', coordinates: [makeCircleRing(m.lng, m.lat, ringRadiusM)] },
+                }))
+            : [],
       });
     }
   }, [
     scenario,
+    mode,
+    replayMinutes,
     tacticalLines,
     evacZones,
     markers,
@@ -952,21 +988,23 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
       }
     }
 
-    // Ignition Origin Markers
-    for (let i = 0; i < ignitionPoints.length; i++) {
-      const [lng, lat] = ignitionPoints[i];
-      const el = document.createElement('div');
-      el.innerHTML = `
-        <div style="display:flex;align-items:center;gap:4px;background:rgba(255,107,43,0.92);border:1px solid rgba(255,255,255,0.4);padding:2.5px 8px;border-radius:999px;pointer-events:none;box-shadow:0 0 18px rgba(255,107,43,0.72);">
-          <span style="width:6px;height:6px;border-radius:50%;background:#fff;display:inline-block;"></span>
-          <span style="color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',Inter,sans-serif;font-size:9.5px;font-weight:700;letter-spacing:0.03em;white-space:nowrap;">ORIGIN ${i + 1}</span>
-        </div>
-      `;
-      createMarker(el, lng, lat);
+    // Ignition Origin Markers (Test Fire mode only)
+    if (mode === 'test-fire') {
+      for (let i = 0; i < ignitionPoints.length; i++) {
+        const [lng, lat] = ignitionPoints[i];
+        const el = document.createElement('div');
+        el.innerHTML = `
+          <div style="display:flex;align-items:center;gap:4px;background:rgba(255,107,43,0.92);border:1px solid rgba(255,255,255,0.4);padding:2.5px 8px;border-radius:999px;pointer-events:none;box-shadow:0 0 18px rgba(255,107,43,0.72);">
+            <span style="width:6px;height:6px;border-radius:50%;background:#fff;display:inline-block;"></span>
+            <span style="color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',Inter,sans-serif;font-size:9.5px;font-weight:700;letter-spacing:0.03em;white-space:nowrap;">ORIGIN ${i + 1}</span>
+          </div>
+        `;
+        createMarker(el, lng, lat);
+      }
     }
 
-    // Tactical ICS Markers
-    if (layers.tacticalPlan) {
+    // Tactical ICS Markers (Test Fire mode only)
+    if (mode === 'test-fire' && layers.tacticalPlan) {
       for (const m of markers) {
         const el = document.createElement('div');
         el.innerHTML = markerBadgeHtml(m);
@@ -975,6 +1013,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     }
   }, [
     scenario.landmarks,
+    mode,
     ignitionPoints,
     markers,
     markerAlertKey,
@@ -1102,7 +1141,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
       {/* Contextual Floating Drawing Capsule (hidden while dock popover menu is open) */}
       {activeTool !== 'pan' && !hideDrawingHint && (
         <div className="pointer-events-auto absolute bottom-20 left-1/2 -translate-x-1/2 max-w-[90vw] z-20 flex items-center gap-2.5 px-3.5 py-1.5 rounded-full glass-pill animate-glass-in">
-          <span className="w-2 h-2 rounded-full bg-[#ff6b2b] shrink-0" />
+          <span className="w-2 h-2 rounded-full bg-gradient-to-r from-[#7dd3fc] to-[#a855f7] shrink-0" />
           <span className="text-[12px] font-medium text-white/90 truncate">
             {toolInstruction[activeTool]}
           </span>

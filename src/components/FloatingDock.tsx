@@ -18,14 +18,17 @@ import {
   Undo2,
   Layers,
   ChevronUp,
+  FlaskConical,
 } from 'lucide-react';
-import { TacticalTool } from '../types/simulation';
+import { SimulationMode, TacticalTool } from '../types/simulation';
 import { formatSimTime } from '../utils/geo';
 
 interface FloatingDockProps {
+  mode: SimulationMode;
   isPlaying: boolean;
   hasIgnition: boolean;
   simMinutes: number;
+  replayMaxMinutes: number;
   simSpeed: number;
   activeTool: TacticalTool;
   canUndo: boolean;
@@ -33,6 +36,8 @@ interface FloatingDockProps {
   planCount: number;
   onIgniteOrigin: () => void;
   onTogglePlay: () => void;
+  onScrubReplay: (minutes: number) => void;
+  onSwitchToTestFire: () => void;
   onStepForward: () => void;
   onReset: () => void;
   onCycleSpeed: () => void;
@@ -144,9 +149,11 @@ const TOOL_GROUPS: Record<GroupKey, { label: string; items: SubToolItem[] }> = {
 };
 
 export const FloatingDock: React.FC<FloatingDockProps> = ({
+  mode,
   isPlaying,
   hasIgnition,
   simMinutes,
+  replayMaxMinutes,
   simSpeed,
   activeTool,
   canUndo,
@@ -154,6 +161,8 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
   planCount,
   onIgniteOrigin,
   onTogglePlay,
+  onScrubReplay,
+  onSwitchToTestFire,
   onStepForward,
   onReset,
   onCycleSpeed,
@@ -261,6 +270,82 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
     );
   };
 
+  // Historical Replay Mode: calm Apple timeline scrubber + "Test Tactics" launch button
+  if (mode === 'historical-replay') {
+    return (
+      <div
+        ref={dockRef}
+        className="pointer-events-auto fixed bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[94vw]"
+      >
+        <div className="glass-pill px-2.5 py-1.5 rounded-2xl flex items-center gap-2.5">
+          <button
+            onClick={onTogglePlay}
+            aria-label={isPlaying ? 'Pause historical replay' : 'Play historical replay'}
+            className="w-9 h-9 rounded-xl bg-white hover:bg-white/90 text-[#0a0d12] flex items-center justify-center shadow-sm transition-all cursor-pointer shrink-0"
+          >
+            {isPlaying ? (
+              <Pause className="w-4 h-4 fill-current" />
+            ) : (
+              <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
+            )}
+          </button>
+
+          <div className="text-[12px] font-semibold text-white/90 tabular-nums shrink-0 w-14 text-center">
+            {formatSimTime(simMinutes)}
+          </div>
+
+          <input
+            type="range"
+            min={0}
+            max={replayMaxMinutes}
+            step={5}
+            value={Math.min(replayMaxMinutes, Math.round(simMinutes))}
+            onChange={(e) => onScrubReplay(Number(e.target.value))}
+            aria-label="Historical replay timeline"
+            className="w-36 sm:w-56"
+          />
+
+          <div className="text-[11px] text-white/45 tabular-nums shrink-0 hidden sm:block">
+            {formatSimTime(replayMaxMinutes)}
+          </div>
+
+          <button
+            onClick={onReset}
+            title="Restart historical replay"
+            className="w-8 h-8 rounded-lg hover:bg-white/[0.08] text-white/60 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+
+          <div className="w-px h-5 bg-white/12 shrink-0" />
+
+          <button
+            onClick={onSwitchToTestFire}
+            className="h-9 px-3.5 rounded-xl seer-brand-btn text-white text-[12px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer shrink-0"
+          >
+            <FlaskConical className="w-3.5 h-3.5" />
+            <span>Test Tactics</span>
+          </button>
+
+          <button
+            onClick={() => {
+              setOpenMenu(null);
+              onToggleLayers();
+            }}
+            title="Map Layers & Settings"
+            className={`h-9 px-2.5 rounded-xl flex items-center gap-1.5 text-[12px] font-medium transition-all cursor-pointer shrink-0 ${
+              layersOpen
+                ? 'bg-white/16 text-white'
+                : 'text-white/70 hover:text-white hover:bg-white/[0.08]'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={dockRef}
@@ -271,7 +356,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         {!hasIgnition ? (
           <button
             onClick={onIgniteOrigin}
-            className="h-9 px-3.5 rounded-xl bg-gradient-to-b from-[#ff7a2f] to-[#ff453a] hover:brightness-110 text-white text-[12.5px] font-semibold flex items-center gap-1.5 shadow-md shadow-orange-950/50 transition-all cursor-pointer shrink-0"
+            className="h-9 px-3.5 rounded-xl seer-brand-btn text-white text-[12.5px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
           >
             <Flame className="w-3.5 h-3.5 fill-white/25" />
             <span>Ignite</span>
@@ -384,7 +469,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         >
           <Layers className="w-3.5 h-3.5" />
           {planCount > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full bg-[#0a84ff] text-white text-[10px] font-semibold tabular-nums">
+            <span className="px-1.5 py-0.2 rounded-full bg-gradient-to-r from-[#38bdf8] to-[#a855f7] text-white text-[10px] font-semibold tabular-nums">
               {planCount}
             </span>
           )}
