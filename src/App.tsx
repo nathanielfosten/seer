@@ -114,6 +114,7 @@ export function App() {
 
   const [layers, setLayers] = useState<LayerVisibility>({
     fireOverlay: true,
+    smokePlume: true,
     windParticles: true,
     fuelMap: false,
     historicalPerimeters: true,
@@ -407,7 +408,7 @@ export function App() {
   const handleIgnite = useCallback(
     (lng: number, lat: number) => {
       if (modeRef.current !== 'test-fire') return;
-      const ok = engine.igniteAt(lng, lat, 2, false);
+      const ok = engine.igniteAt(lng, lat, 3, false);
       if (!ok) {
         pushAlert('Outside Burnable Fuel', 'Click inside the dashed sector on vegetation or WUI.', 'warning');
         return;
@@ -423,7 +424,7 @@ export function App() {
   const handleIgniteOrigin = useCallback(() => {
     if (modeRef.current !== 'test-fire') return;
     const [lng, lat] = scenario.defaultIgnition;
-    engine.igniteAt(lng, lat, 2, false);
+    engine.igniteAt(lng, lat, 3, false);
     setIgnitionPoints((prev) => [...prev, [lng, lat]]);
     pushAlert(`${scenario.name} Ignited`, 'Deploy containment lines, aerial drops, or crews to stop spread.', 'warning');
     setIsPlaying(true);
@@ -433,7 +434,7 @@ export function App() {
   const handleWaterDrop = useCallback(
     (lng: number, lat: number) => {
       if (modeRef.current !== 'test-fire') return;
-      const ok = engine.applyWaterDrop(lng, lat, 5.2);
+      const ok = engine.applyWaterDrop(lng, lat, 8.5);
       if (ok) {
         pushAlert('Water Drop Delivered', 'Active flames cooled and local fuel moistened.', 'info');
         refreshMetricsAndCanvas(false);

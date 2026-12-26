@@ -256,6 +256,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
       // Initial render into offscreen canvas so source is never blank
       engineRef.current.renderToCanvas(simCanvas, {
         showFire: layersRef.current.fireOverlay,
+        showSmoke: layersRef.current.smokePlume,
         showFuelMap: layersRef.current.fuelMap,
         timeSec: performance.now() / 1000,
       });
@@ -784,12 +785,13 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     if (!simCanvas) return;
     engine.renderToCanvas(simCanvas, {
       showFire: mode === 'test-fire' && layers.fireOverlay,
+      showSmoke: mode === 'test-fire' && layers.smokePlume,
       showFuelMap: layers.fuelMap,
       timeSec: performance.now() / 1000,
     });
     // Trigger repaint in case animate frame is paused
     mapRef.current?.triggerRepaint();
-  }, [engine, mode, renderTick, layers.fireOverlay, layers.fuelMap, mapReadyVersion]);
+  }, [engine, mode, renderTick, layers.fireOverlay, layers.smokePlume, layers.fuelMap, mapReadyVersion]);
 
   // Sync Historical Perimeters, Tactical Lines, Evacuation Zones & Engine Rings to GeoJSON layers
   useEffect(() => {
@@ -877,7 +879,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     const engSrc = map.getSource('engine-rings') as any;
     if (engSrc?.setData) {
       const avgCellM = (engine.cellMetersX + engine.cellMetersY) * 0.5;
-      const ringRadiusM = avgCellM * 5.6;
+      const ringRadiusM = avgCellM * 9.2;
       engSrc.setData({
         type: 'FeatureCollection',
         features:

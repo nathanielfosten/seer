@@ -207,6 +207,7 @@ export interface SimulationMetrics {
 
 export interface LayerVisibility {
   fireOverlay: boolean;
+  smokePlume: boolean;
   windParticles: boolean;
   fuelMap: boolean;
   historicalPerimeters: boolean;
