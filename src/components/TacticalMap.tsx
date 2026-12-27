@@ -15,7 +15,7 @@ import {
   WeatherState,
   WildfireScenario,
 } from '../types/simulation';
-import { FireSimulationEngine, FUEL_PROPS } from '../engine/fireEngine';
+import { FireSimulationEngine, FUEL_PROPS, RENDER_H, RENDER_W } from '../engine/fireEngine';
 import { getFallbackStyle, getMapboxStyleUrl, makeCircleRing } from '../utils/geo';
 import { Check, X, Plus, Minus, Compass } from 'lucide-react';
 
@@ -253,11 +253,12 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
       const [west, south, east, north] = sc.bounds;
       const simCanvas = simCanvasRef.current!;
 
-      // Initial render into offscreen canvas so source is never blank
+      // Initial render into offscreen 1280x1024 GPU shader canvas so source is never blank
       engineRef.current.renderToCanvas(simCanvas, {
         showFire: layersRef.current.fireOverlay,
         showSmoke: layersRef.current.smokePlume,
         showFuelMap: layersRef.current.fuelMap,
+        weather: weatherRef.current,
         timeSec: performance.now() / 1000,
       });
 
@@ -779,7 +780,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     }
   }, [layers.terrain3D, useMapbox, mapReadyVersion]);
 
-  // Render simulation grid to offscreen canvas (hidden during Historical Replay unless Fuel Map is toggled)
+  // Render simulation grid via 1280x1024 WebGL wildfire shader
   useEffect(() => {
     const simCanvas = simCanvasRef.current;
     if (!simCanvas) return;
@@ -787,11 +788,11 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
       showFire: mode === 'test-fire' && layers.fireOverlay,
       showSmoke: mode === 'test-fire' && layers.smokePlume,
       showFuelMap: layers.fuelMap,
+      weather,
       timeSec: performance.now() / 1000,
     });
-    // Trigger repaint in case animate frame is paused
     mapRef.current?.triggerRepaint();
-  }, [engine, mode, renderTick, layers.fireOverlay, layers.smokePlume, layers.fuelMap, mapReadyVersion]);
+  }, [engine, mode, renderTick, weather, layers.fireOverlay, layers.smokePlume, layers.fuelMap, mapReadyVersion]);
 
   // Sync Historical Perimeters, Tactical Lines, Evacuation Zones & Engine Rings to GeoJSON layers
   useEffect(() => {
@@ -1124,11 +1125,11 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
 
   return (
     <div className={`relative w-full h-full overflow-hidden bg-[#07090d] ${cursorClass}`}>
-      {/* Hidden DOM-attached simulation canvas used as geo-referenced WebGL CanvasSource */}
+      {/* Hidden DOM-attached 1280x1024 GPU shader canvas used as geo-referenced WebGL CanvasSource */}
       <canvas
         ref={simCanvasRef}
-        width={engine.width}
-        height={engine.height}
+        width={RENDER_W}
+        height={RENDER_H}
         className="hidden"
       />
 

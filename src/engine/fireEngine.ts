@@ -10,6 +10,14 @@ import {
   WeatherState,
   WildfireScenario,
 } from '../types/simulation';
+import {
+  RENDER_H,
+  RENDER_W,
+  WebGLFireRenderer,
+  renderFire2DFallback,
+} from './fireShaderRenderer';
+
+export { RENDER_W, RENDER_H };
 
 // High-definition tactical simulation grid (~3x sharper detail than 220x180)
 export const GRID_W = 384;
@@ -246,12 +254,12 @@ export class FireSimulationEngine {
   handlineFeetBuilt = 0;
   tacticsStopsCount = 0;
 
-  // Rendering buffers
-  private fireImageData: ImageData | null = null;
-  private smokeCanvas: HTMLCanvasElement | null = null;
+  // Hardware-accelerated 1280x1024 GPU shader renderer
+  private gpuRenderer: WebGLFireRenderer;
 
   constructor(scenario: WildfireScenario) {
     this.scenario = scenario;
+    this.gpuRenderer = new WebGLFireRenderer(this.width, this.height);
     this.state = new Uint8Array(this.size);
     this.fuelType = new Uint8Array(this.size);
     this.elevation = new Float32Array(this.size);
@@ -1191,183 +1199,49 @@ export class FireSimulationEngine {
   }
 
   /**
-   * Render high-definition wildfire visuals with smooth continuous blackbody thermal ramp,
-   * translucent ash burn scar, twinkling residual coals, glowing ember streaks & drifting smoke plumes.
+   * Render cinema-grade 1280x1024 GPU-shaded wildfire visuals (domain-warped organic flames,
+   * blackbody glow, twinkling residual coals, translucent burn scar, volumetric smoke & ember streaks).
    */
   renderToCanvas(
     canvas: HTMLCanvasElement,
-    options: { showFire: boolean; showSmoke: boolean; showFuelMap: boolean; timeSec: number }
+    options: {
+      showFire: boolean;
+      showSmoke: boolean;
+      showFuelMap: boolean;
+      weather: WeatherState;
+      timeSec: number;
+    }
   ): void {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const fromRad = (options.weather.windDirectionDeg * Math.PI) / 180;
+    const windDx = -Math.sin(fromRad);
+    const windDy = Math.cos(fromRad);
 
-    if (canvas.width !== this.width || canvas.height !== this.height) {
-      canvas.width = this.width;
-      canvas.height = this.height;
-      this.fireImageData = ctx.createImageData(this.width, this.height);
-    }
-    if (!this.fireImageData) {
-      this.fireImageData = ctx.createImageData(this.width, this.height);
-    }
+    const inputs = {
+      gridW: this.width,
+      gridH: this.height,
+      state: this.state,
+      fuelType: this.fuelType,
+      ignitionProgress: this.ignitionProgress,
+      fuelRemaining: this.fuelRemaining,
+      coalHeat: this.coalHeat,
+      intensity: this.intensity,
+      firebreak: this.firebreak,
+      retardant: this.retardant,
+      moistureBoost: this.moistureBoost,
+      isBackburn: this.isBackburn,
+      activeEmbers: this.activeEmbers,
+      windDx,
+      windDy,
+      windSpeedMph: options.weather.windSpeedMph,
+      showFire: options.showFire,
+      showSmoke: options.showSmoke,
+      showFuelMap: options.showFuelMap,
+      timeSec: options.timeSec,
+    };
 
-    const data = this.fireImageData.data;
-    const tWave1 = Math.sin(options.timeSec * 9.5);
-    const tWave2 = Math.cos(options.timeSec * 15.2);
-
-    for (let i = 0; i < this.size; i++) {
-      const p = i * 4;
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let a = 0;
-
-      if (options.showFuelMap) {
-        const fuel = FUEL_PROPS[this.fuelType[i] as FuelTypeId];
-        r = fuel.color[0];
-        g = fuel.color[1];
-        b = fuel.color[2];
-        a = this.fuelType[i] === FUEL_TYPE.WATER ? 90 : 98;
-      }
-
-      const ret = this.retardant[i];
-      if (ret > 0.05) {
-        r = 220;
-        g = 34;
-        b = 62;
-        a = Math.max(a, Math.round(ret * 185));
-      }
-
-      const moist = this.moistureBoost[i];
-      if (moist > 0.08 && this.state[i] !== CELL_STATE.BURNING) {
-        r = 56;
-        g = 189;
-        b = 248;
-        a = Math.max(a, Math.round(moist * 130));
-      }
-
-      const fb = this.firebreak[i];
-      if (fb > 0.45 && this.state[i] === CELL_STATE.UNBURNED) {
-        r = fb > 0.85 ? 214 : 186;
-        g = fb > 0.85 ? 168 : 148;
-        b = fb > 0.85 ? 92 : 96;
-        a = Math.max(a, 165);
-      }
-
-      if (options.showFire) {
-        const st = this.state[i];
-        const noise = this.microNoise[i];
-
-        if (st === CELL_STATE.BURNED) {
-          const coal = this.coalHeat[i];
-          if (coal > 0.06 && noise > 0.56) {
-            // Twinkling cooling ember hot-spots scattered through charred scar
-            const twinkle = Math.max(0, coal * (0.75 + 0.25 * tWave1) * ((noise - 0.56) / 0.44));
-            const lutIdx = Math.min(135, Math.floor(twinkle * 155));
-            r = FLAME_LUT_R[lutIdx];
-            g = FLAME_LUT_G[lutIdx];
-            b = FLAME_LUT_B[lutIdx];
-            a = Math.max(158, Math.round(160 + twinkle * 72));
-          } else {
-            // Translucent charred charcoal burn scar (lets satellite terrain relief subtly show through!)
-            const ashVar = Math.round((noise - 0.5) * 14);
-            r = 16 + ashVar;
-            g = 14 + ashVar;
-            b = 17 + ashVar;
-            a = 156 + Math.round(noise * 24);
-          }
-        } else if (st === CELL_STATE.BURNING) {
-          const rem = this.fuelRemaining[i];
-          const isBack = this.isBackburn[i] === 1;
-          const flicker = (noise > 0.5 ? tWave1 : tWave2) * 0.09 + (noise - 0.5) * 0.24;
-
-          // Leading edge (high fuelRemaining) burns hottest & brightest; interior tapers smoothly into deep coals
-          const edgeBoost = rem > 0.62 ? 0.22 : rem > 0.3 ? 0.05 : -0.18;
-          const thermal = Math.max(
-            0.05,
-            Math.min(1.0, this.intensity[i] * 0.72 + edgeBoost + flicker)
-          );
-
-          if (isBack && thermal < 0.72) {
-            // Controlled drip-torch backburn glow
-            const lutIdx = Math.max(40, Math.min(195, Math.floor(thermal * 215)));
-            r = FLAME_LUT_R[lutIdx];
-            g = Math.min(255, FLAME_LUT_G[lutIdx] + 18);
-            b = Math.min(255, FLAME_LUT_B[lutIdx] + 12);
-            a = 228;
-          } else {
-            const lutIdx = Math.max(0, Math.min(255, Math.floor(thermal * 255)));
-            r = FLAME_LUT_R[lutIdx];
-            g = FLAME_LUT_G[lutIdx];
-            b = FLAME_LUT_B[lutIdx];
-            a = FLAME_LUT_A[lutIdx];
-          }
-        } else if (this.ignitionProgress[i] > 0.12) {
-          // Soft radiant preheating shimmer immediately ahead of active flames
-          const heat = this.ignitionProgress[i];
-          const lutIdx = Math.min(165, Math.floor(heat * 165));
-          r = FLAME_LUT_R[lutIdx];
-          g = FLAME_LUT_G[lutIdx];
-          b = FLAME_LUT_B[lutIdx];
-          a = Math.max(a, Math.round(heat * heat * 185));
-        }
-      }
-
-      data[p] = r;
-      data[p + 1] = g;
-      data[p + 2] = b;
-      data[p + 3] = a;
-    }
-
-    ctx.putImageData(this.fireImageData, 0, 0);
-
-    // Subtle downwind convective smoke plume (drawn smoothly over burn scar & downwind)
-    if (options.showFire && options.showSmoke && this.smokePuffs.length > 0) {
-      if (!this.smokeCanvas && typeof document !== 'undefined') {
-        this.smokeCanvas = document.createElement('canvas');
-        this.smokeCanvas.width = this.width;
-        this.smokeCanvas.height = this.height;
-      }
-      ctx.save();
-      for (const sp of this.smokePuffs) {
-        const lifeFrac = sp.age / sp.maxAge;
-        // Fade in quickly, dissipate softly downwind
-        const alpha =
-          sp.density *
-          (lifeFrac < 0.15 ? lifeFrac / 0.15 : Math.pow(1 - lifeFrac, 1.25));
-        if (alpha <= 0.015) continue;
-
-        const grad = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, sp.radius);
-        // Near flame base: subtle warm amber-charcoal tint; downwind: cool pale smoke grey
-        const warmMix = Math.max(0, sp.warmth * (1 - lifeFrac * 1.8));
-        const sr = Math.round(135 + warmMix * 95);
-        const sg = Math.round(138 + warmMix * 32);
-        const sb = Math.round(148 - warmMix * 45);
-        grad.addColorStop(0, `rgba(${sr}, ${sg}, ${sb}, ${alpha.toFixed(3)})`);
-        grad.addColorStop(0.55, `rgba(${sr}, ${sg}, ${sb}, ${(alpha * 0.45).toFixed(3)})`);
-        grad.addColorStop(1, `rgba(${sr}, ${sg}, ${sb}, 0)`);
-
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, sp.radius, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    // Glowing flying firebrand ember streaks
-    if (options.showFire && this.activeEmbers.length > 0) {
-      ctx.save();
-      ctx.lineCap = 'round';
-      for (const e of this.activeEmbers) {
-        const lifeFrac = Math.max(0.2, 1 - e.life / e.maxLife);
-        ctx.strokeStyle = `rgba(255, 224, 120, ${lifeFrac.toFixed(2)})`;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(e.x, e.y);
-        ctx.lineTo(e.x - e.vx * 1.4, e.y - e.vy * 1.4);
-        ctx.stroke();
-      }
-      ctx.restore();
+    const ok = this.gpuRenderer.render(canvas, inputs);
+    if (!ok) {
+      renderFire2DFallback(canvas, inputs);
     }
   }
 }
