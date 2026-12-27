@@ -3,6 +3,7 @@ import { WILDFIRE_SCENARIOS } from './data/scenarios';
 import { FireSimulationEngine, computePolylineFeet } from './engine/fireEngine';
 import {
   EvacuationZone,
+  ForecastResult,
   LayerVisibility,
   MapStyleKey,
   RadioAlert,
@@ -15,6 +16,7 @@ import {
   WeatherState,
   WildfireScenario,
 } from './types/simulation';
+import { computeSecondOrderStatus, runSeerForecast } from './engine/forecastEngine';
 import { TacticalMap } from './components/TacticalMap';
 import { FloatingTopBar } from './components/FloatingTopBar';
 import { FloatingDock } from './components/FloatingDock';
@@ -124,6 +126,7 @@ export function App() {
   const [layers, setLayers] = useState<LayerVisibility>({
     fireOverlay: true,
     smokePlume: true,
+    forecastContours: false,
     windParticles: true,
     fuelMap: false,
     historicalPerimeters: true,
@@ -131,6 +134,10 @@ export function App() {
     terrain3D: true,
     landmarks: true,
   });
+
+  const [forecast, setForecast] = useState<ForecastResult | null>(null);
+  const lastForecastMinRef = useRef(-99);
+  const hydrantPressureRef = useRef(100);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [simSpeed, setSimSpeed] = useState<number>(2);
@@ -175,6 +182,51 @@ export function App() {
       ...scenario.historicalPerimeters.map((p) => p.atMinutes)
     );
   }, [scenario]);
+
+  const secondOrder = useMemo(
+    () => computeSecondOrderStatus(engine, weather, metrics, markers, forecast),
+    [engine, weather, metrics, markers, forecast]
+  );
+  hydrantPressureRef.current = secondOrder.hydrantPressurePct;
+
+  const recomputeForecast = useCallback(() => {
+    if (modeRef.current !== 'test-fire') {
+      setForecast(null);
+      return;
+    }
+    const hasTactics =
+      engine.dozerFeetBuilt > 0 ||
+      engine.handlineFeetBuilt > 0 ||
+      engine.retardantDrops > 0 ||
+      markersRef.current.some((m) => m.type === 'engine');
+    const res = runSeerForecast(
+      engine,
+      weatherRef.current,
+      markersRef.current,
+      hasTactics,
+      autoWeatherRef.current
+    );
+    lastForecastMinRef.current = engine.simMinutes;
+    setForecast(res);
+  }, [engine]);
+
+  // Automatically refresh Seer Forecast whenever toggled on, tactics/weather/scenario change, or inspector opens
+  useEffect(() => {
+    if (mode === 'test-fire' && (layers.forecastContours || inspectorOpen)) {
+      recomputeForecast();
+    }
+  }, [
+    mode,
+    layers.forecastContours,
+    inspectorOpen,
+    scenario,
+    weather,
+    tacticalLines,
+    markers,
+    ignitionPoints.length,
+    autoWeatherTimeline,
+    recomputeForecast,
+  ]);
 
   const replayAcres = useMemo(
     () => (mode === 'historical-replay' ? computeHistoricalAcresAt(scenario, replayMinutes) : 0),
@@ -311,7 +363,7 @@ export function App() {
       const substeps = simSpeedRef.current >= 5 ? 3 : 1;
       const subDt = dtSimMinutes / substeps;
       for (let s = 0; s < substeps; s++) {
-        engine.step(subDt, weatherRef.current, markersRef.current);
+        engine.step(subDt, weatherRef.current, markersRef.current, hydrantPressureRef.current);
       }
 
       processWeatherTimeline(engine.simMinutes);
@@ -320,6 +372,12 @@ export function App() {
       if (uiAccum >= 0.12) {
         uiAccum = 0;
         refreshMetricsAndCanvas(false);
+        if (
+          (layers.forecastContours || inspectorOpen) &&
+          engine.simMinutes - lastForecastMinRef.current >= 14
+        ) {
+          recomputeForecast();
+        }
       } else {
         setRenderTick((t) => t + 1);
       }
@@ -334,9 +392,12 @@ export function App() {
     mode,
     engine,
     replayMaxMinutes,
+    layers.forecastContours,
+    inspectorOpen,
     applyReplayTime,
     processWeatherTimeline,
     refreshMetricsAndCanvas,
+    recomputeForecast,
   ]);
 
   const handleSelectScenario = useCallback(
@@ -527,11 +588,12 @@ export function App() {
 
   const handleStepForward = useCallback(() => {
     for (let i = 0; i < 5; i++) {
-      engine.step(1.0, weatherRef.current, markersRef.current);
+      engine.step(1.0, weatherRef.current, markersRef.current, hydrantPressureRef.current);
     }
     processWeatherTimeline(engine.simMinutes);
     refreshMetricsAndCanvas(true);
-  }, [engine, processWeatherTimeline, refreshMetricsAndCanvas]);
+    if (layers.forecastContours || inspectorOpen) recomputeForecast();
+  }, [engine, layers.forecastContours, inspectorOpen, processWeatherTimeline, refreshMetricsAndCanvas, recomputeForecast]);
 
   const handleRemoveLine = useCallback(
     (id: string) => {
@@ -728,6 +790,8 @@ export function App() {
           markers={markers}
           evacZones={evacZones}
           ignitionPoints={ignitionPoints}
+          forecast={forecast}
+          corridorImpacts={secondOrder.corridorImpacts}
           renderTick={renderTick}
           rightPanelOpen={inspectorOpen || layersOpen}
           hideDrawingHint={dockMenuOpen}
@@ -784,6 +848,12 @@ export function App() {
         metrics={metrics}
         history={history}
         scenario={scenario}
+        forecast={forecast}
+        forecastActive={layers.forecastContours}
+        onToggleForecast={() =>
+          setLayers((prev) => ({ ...prev, forecastContours: !prev.forecastContours }))
+        }
+        secondOrder={secondOrder}
         isSyncingWeather={isSyncingWeather}
         onSyncLiveWeather={handleSyncLiveWeather}
         onClose={() => setInspectorOpen(false)}
@@ -819,6 +889,7 @@ export function App() {
         activeTool={activeTool}
         canUndo={undoStack.length > 0}
         layersOpen={layersOpen}
+        forecastActive={layers.forecastContours}
         planCount={planCount}
         onIgniteOrigin={handleIgniteOrigin}
         onTogglePlay={() => setIsPlaying((p) => !p)}
@@ -832,6 +903,9 @@ export function App() {
         onCycleSpeed={handleCycleSpeed}
         onSelectTool={setActiveTool}
         onUndo={handleUndo}
+        onToggleForecast={() =>
+          setLayers((prev) => ({ ...prev, forecastContours: !prev.forecastContours }))
+        }
         onToggleLayers={() => {
           setInspectorOpen(false);
           setLayersOpen((v) => !v);

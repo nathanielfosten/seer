@@ -4,7 +4,9 @@ import * as maplibregl from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import {
   CELL_STATE,
+  CorridorImpact,
   EvacuationZone,
+  ForecastResult,
   FuelTypeId,
   LayerVisibility,
   MapStyleKey,
@@ -36,6 +38,8 @@ interface TacticalMapProps {
   markers: TacticalMarker[];
   evacZones: EvacuationZone[];
   ignitionPoints: [number, number][];
+  forecast: ForecastResult | null;
+  corridorImpacts: CorridorImpact[];
   renderTick: number;
   rightPanelOpen: boolean;
   hideDrawingHint?: boolean;
@@ -146,6 +150,8 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
   markers,
   evacZones,
   ignitionPoints,
+  forecast,
+  corridorImpacts,
   renderTick,
   rightPanelOpen,
   hideDrawingHint,
@@ -331,11 +337,22 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
         });
       }
 
-      // 1b. Major Evacuation Road Corridors (real OSM highways in Anywhere Mode)
+      // 1b. Major Evacuation Road Corridors (color-coded live: Clear -> At Risk -> Severed!)
       if (!map.getSource('evac-corridors')) {
         map.addSource('evac-corridors', {
           type: 'geojson',
           data: { type: 'FeatureCollection', features: [] },
+        });
+        map.addLayer({
+          id: 'evac-corridors-casing',
+          type: 'line',
+          source: 'evac-corridors',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': '#07090d',
+            'line-width': ['match', ['get', 'status'], 'severed', 6.5, 'at-risk', 5.5, 4.2],
+            'line-opacity': 0.55,
+          },
         });
         map.addLayer({
           id: 'evac-corridors-line',
@@ -343,9 +360,69 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
           source: 'evac-corridors',
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': '#7dd3fc',
-            'line-width': 2.2,
-            'line-opacity': 0.52,
+            'line-color': [
+              'match',
+              ['get', 'status'],
+              'severed',
+              '#ff453a',
+              'at-risk',
+              '#ff9f0a',
+              '#7dd3fc',
+            ],
+            'line-width': ['match', ['get', 'status'], 'severed', 3.4, 'at-risk', 2.8, 2.0],
+            'line-opacity': ['match', ['get', 'status'], 'severed', 0.95, 'at-risk', 0.88, 0.55],
+          },
+        });
+      }
+
+      // 1c. Seer Predictive Forecast (+1h Sky-Blue, +3h Mystical Violet, Downwind Smoke Cone)
+      if (!map.getSource('seer-forecast')) {
+        map.addSource('seer-forecast', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] },
+        });
+        map.addLayer({
+          id: 'seer-forecast-fill',
+          type: 'fill',
+          source: 'seer-forecast',
+          paint: {
+            'fill-color': [
+              'match',
+              ['get', 'kind'],
+              '1h',
+              '#38bdf8',
+              '3h',
+              '#a855f7',
+              '#94a3b8',
+            ],
+            'fill-opacity': [
+              'match',
+              ['get', 'kind'],
+              '1h',
+              0.13,
+              '3h',
+              0.1,
+              0.1,
+            ],
+          },
+        });
+        map.addLayer({
+          id: 'seer-forecast-outline',
+          type: 'line',
+          source: 'seer-forecast',
+          paint: {
+            'line-color': [
+              'match',
+              ['get', 'kind'],
+              '1h',
+              '#7dd3fc',
+              '3h',
+              '#c084fc',
+              '#cbd5e1',
+            ],
+            'line-width': ['match', ['get', 'kind'], '1h', 2.4, '3h', 2.2, 1.4],
+            'line-dasharray': ['match', ['get', 'kind'], 'smoke-cone', ['literal', [4, 4]], ['literal', [3, 2]]],
+            'line-opacity': ['match', ['get', 'kind'], 'smoke-cone', 0.45, 0.92],
           },
         });
       }
@@ -827,21 +904,57 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     const map = mapRef.current;
     if (!map || !mapReadyRef.current) return;
 
-    // Real OSM Evacuation Road Corridors
+    // Evacuation Road Corridors with live Clear / At-Risk / Severed color coding
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const roadSrc = map.getSource('evac-corridors') as any;
     if (roadSrc?.setData) {
+      const statusMap = new Map(corridorImpacts.map((ci) => [ci.id, ci.status]));
       roadSrc.setData({
         type: 'FeatureCollection',
         features:
           scenario.evacuationCorridors && scenario.evacuationCorridors.length > 0
             ? scenario.evacuationCorridors.map((c) => ({
                 type: 'Feature',
-                properties: { id: c.id, name: c.name },
+                properties: {
+                  id: c.id,
+                  name: c.name,
+                  status: statusMap.get(c.id) ?? 'clear',
+                },
                 geometry: { type: 'LineString', coordinates: c.coordinates },
               }))
             : [],
       });
+    }
+
+    // Seer Predictive Forecast (+1h, +3h, and Downwind Hazardous Smoke Cone)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const fcSrc = map.getSource('seer-forecast') as any;
+    if (fcSrc?.setData) {
+      const features: unknown[] = [];
+      if (mode === 'test-fire' && layers.forecastContours && forecast) {
+        if (forecast.smokeCone) {
+          features.push({
+            type: 'Feature',
+            properties: { kind: 'smoke-cone' },
+            geometry: { type: 'Polygon', coordinates: [forecast.smokeCone] },
+          });
+        }
+        for (const ring of forecast.contours3h) {
+          features.push({
+            type: 'Feature',
+            properties: { kind: '3h' },
+            geometry: { type: 'Polygon', coordinates: [ring] },
+          });
+        }
+        for (const ring of forecast.contours1h) {
+          features.push({
+            type: 'Feature',
+            properties: { kind: '1h' },
+            geometry: { type: 'Polygon', coordinates: [ring] },
+          });
+        }
+      }
+      fcSrc.setData({ type: 'FeatureCollection', features });
     }
 
     // Historical Perimeters — animated progression fill in Historical Replay, clean reference outline in Test Fire
@@ -947,7 +1060,10 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     tacticalLines,
     evacZones,
     markers,
+    forecast,
+    corridorImpacts,
     layers.historicalPerimeters,
+    layers.forecastContours,
     layers.tacticalPlan,
     engine,
     mapReadyVersion,

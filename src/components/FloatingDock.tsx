@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { SimulationMode, TacticalTool } from '../types/simulation';
 import { formatSimTime } from '../utils/geo';
+import { SeerOrbIcon } from './SeerOrbIcon';
 
 interface FloatingDockProps {
   mode: SimulationMode;
@@ -33,6 +34,7 @@ interface FloatingDockProps {
   activeTool: TacticalTool;
   canUndo: boolean;
   layersOpen: boolean;
+  forecastActive: boolean;
   planCount: number;
   onIgniteOrigin: () => void;
   onTogglePlay: () => void;
@@ -43,6 +45,7 @@ interface FloatingDockProps {
   onCycleSpeed: () => void;
   onSelectTool: (tool: TacticalTool) => void;
   onUndo: () => void;
+  onToggleForecast: () => void;
   onToggleLayers: () => void;
   onMenuOpenChange?: (open: boolean) => void;
 }
@@ -158,6 +161,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
   activeTool,
   canUndo,
   layersOpen,
+  forecastActive,
   planCount,
   onIgniteOrigin,
   onTogglePlay,
@@ -168,6 +172,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
   onCycleSpeed,
   onSelectTool,
   onUndo,
+  onToggleForecast,
   onToggleLayers,
   onMenuOpenChange,
 }) => {
@@ -445,7 +450,23 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
 
         <div className="w-px h-5 bg-white/12 mx-1 shrink-0" />
 
-        {/* Undo & Layers */}
+        {/* Seer Forecast (+1h / +3h) Toggle, Undo & Layers */}
+        <button
+          onClick={() => {
+            setOpenMenu(null);
+            onToggleForecast();
+          }}
+          title="Toggle Seer +1h / +3h Predictive Spread Forecast"
+          className={`h-9 px-2.5 rounded-xl flex items-center gap-1.5 text-[12px] font-medium whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+            forecastActive
+              ? 'bg-gradient-to-r from-[#38bdf8]/24 to-[#a855f7]/28 text-[#bae6fd] ring-1 ring-[#a5b4fc]/50'
+              : 'text-white/70 hover:text-white hover:bg-white/[0.08]'
+          }`}
+        >
+          <SeerOrbIcon className="w-3.5 h-3.5" />
+          <span className="hidden lg:inline">Forecast</span>
+        </button>
+
         <button
           onClick={onUndo}
           disabled={!canUndo}

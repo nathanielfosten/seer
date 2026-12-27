@@ -674,20 +674,26 @@ export class FireSimulationEngine {
 
   /**
    * Advance the wildfire simulation by dtMinutes using Rothermel elliptical wind/slope alignment,
-   * 16-direction isotropic propagation, dynamic wind gust turbulence, ember spotting & convective smoke plumes.
+   * 16-direction isotropic propagation, dynamic wind gust turbulence, ember spotting & second-order feedbacks.
    */
-  step(dtMinutes: number, weather: WeatherState, markers: TacticalMarker[]): void {
+  step(
+    dtMinutes: number,
+    weather: WeatherState,
+    markers: TacticalMarker[],
+    hydrantPressurePct = 100
+  ): void {
     this.simMinutes += dtMinutes;
 
-    // 1. Active Engine Crew defense halos
+    // 1. Active Engine Crew defense halos (scaled realistically by WUI municipal hydrant pressure!)
+    const pressureFactor = 0.42 + 0.58 * (Math.max(25, Math.min(100, hydrantPressurePct)) / 100);
     for (const m of markers) {
       if (m.type !== 'engine') continue;
       const pt = this.lngLatToGrid(m.lng, m.lat);
       if (!pt) continue;
-      this.stampBrush(pt.x, pt.y, 9.2, (idx) => {
-        this.moistureBoost[idx] = Math.min(1.0, this.moistureBoost[idx] + 0.3 * dtMinutes);
+      this.stampBrush(pt.x, pt.y, 9.2 * (0.75 + 0.25 * pressureFactor), (idx) => {
+        this.moistureBoost[idx] = Math.min(1.0, this.moistureBoost[idx] + 0.3 * pressureFactor * dtMinutes);
         if (this.state[idx] === CELL_STATE.BURNING && this.intensity[idx] < 1.18) {
-          this.intensity[idx] -= 0.52 * dtMinutes;
+          this.intensity[idx] -= 0.52 * pressureFactor * dtMinutes;
           if (this.intensity[idx] <= 0.12) {
             this.state[idx] = this.fuelRemaining[idx] < 0.45 ? CELL_STATE.BURNED : CELL_STATE.UNBURNED;
             this.intensity[idx] = 0;
@@ -696,7 +702,7 @@ export class FireSimulationEngine {
             this.tacticsStopsCount++;
           }
         } else if (this.state[idx] === CELL_STATE.UNBURNED && this.ignitionProgress[idx] > 0) {
-          this.ignitionProgress[idx] = Math.max(0, this.ignitionProgress[idx] - 0.38 * dtMinutes);
+          this.ignitionProgress[idx] = Math.max(0, this.ignitionProgress[idx] - 0.38 * pressureFactor * dtMinutes);
         }
       });
     }
@@ -869,16 +875,24 @@ export class FireSimulationEngine {
             this.deltaIgnition[nIdx] += (rate * simScale * kernelW * jitter) / dist;
           }
 
-          // 4. Ember Spotting Generation (firebrands lofted by convective plume)
+          // 4. Ember Spotting Generation (boosted +65% during Active Crown Fire transitions!)
           if (
             !isBack &&
             effectiveWindMph >= 15 &&
             weather.precipitation < 0.15 &&
-            this.activeEmbers.length < 220
+            this.activeEmbers.length < 240
           ) {
+            const isCrowning =
+              srcIntensity > 0.85 &&
+              effectiveWindMph >= 22 &&
+              weather.humidityPct <= 20 &&
+              (this.fuelType[idx] === FUEL_TYPE.TIMBER || this.fuelType[idx] === FUEL_TYPE.CHAPARRAL);
+            const crownBoost = isCrowning ? 1.65 : 1.0;
+
             const spotChance =
               srcFuel.emberFactor *
               srcIntensity *
+              crownBoost *
               Math.max(0, (effectiveWindMph - 12) / 55) *
               (weather.hainesIndex / 5) *
               moistureFactor *
@@ -886,13 +900,15 @@ export class FireSimulationEngine {
               dtMinutes;
 
             if (Math.random() < spotChance) {
-              const speedCells = (effectiveWindMph / 12.5) * (0.72 + Math.random() * 0.72);
+              const speedCells = (effectiveWindMph / 12.5) * (0.72 + Math.random() * 0.72) * (isCrowning ? 1.25 : 1.0);
               const spreadAngle = (Math.random() - 0.5) * 0.32;
               const cosA = Math.cos(spreadAngle);
               const sinA = Math.sin(spreadAngle);
               const evx = (windDx * cosA - windDy * sinA) * speedCells;
               const evy = (windDx * sinA + windDy * cosA) * speedCells;
-              const maxLife = 8 + Math.random() * (effectiveWindMph * 0.34 + weather.hainesIndex * 2.8);
+              const maxLife =
+                (8 + Math.random() * (effectiveWindMph * 0.34 + weather.hainesIndex * 2.8)) *
+                (isCrowning ? 1.28 : 1.0);
 
               this.activeEmbers.push({
                 x,

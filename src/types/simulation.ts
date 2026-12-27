@@ -85,6 +85,43 @@ export interface EvacuationCorridor {
   coordinates: [number, number][];
 }
 
+export type CorridorStatus = 'clear' | 'at-risk' | 'severed';
+
+export interface CorridorImpact {
+  id: string;
+  name: string;
+  status: CorridorStatus;
+  etaMinutes: number | null;
+}
+
+export interface ForecastResult {
+  computedAtSimMin: number;
+  acres1h: number;
+  acres3h: number;
+  /** Baseline +3h acres without user's drawn firebreaks/retardant */
+  baselineAcres3h: number;
+  acresSaved3h: number;
+  /** GeoJSON polygon rings [lng, lat][] for +1h and +3h predicted arrival contours */
+  contours1h: [number, number][][];
+  contours3h: [number, number][][];
+  /** Downwind hazardous smoke / PM2.5 polygon ring */
+  smokeCone: [number, number][] | null;
+  corridorImpacts: CorridorImpact[];
+  projectedCrownFireEtaMin: number | null;
+  projectedWuiLossEtaMin: number | null;
+}
+
+export interface SecondOrderStatus {
+  crownFireActive: boolean;
+  hydrantPressurePct: number;
+  airOpsStatus: 'clear' | 'degraded' | 'grounded';
+  airOpsReason: string;
+  downwindAqi: number;
+  downwindAqiLabel: 'Moderate' | 'Unhealthy' | 'Very Unhealthy' | 'Hazardous';
+  corridorImpacts: CorridorImpact[];
+  trappedSectorRisk: boolean;
+}
+
 export interface LiveWeatherMeta {
   fetchedAt: string;
   source: string;
@@ -229,6 +266,7 @@ export interface SimulationMetrics {
 export interface LayerVisibility {
   fireOverlay: boolean;
   smokePlume: boolean;
+  forecastContours: boolean;
   windParticles: boolean;
   fuelMap: boolean;
   historicalPerimeters: boolean;

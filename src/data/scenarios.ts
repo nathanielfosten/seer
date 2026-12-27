@@ -138,6 +138,39 @@ export const WILDFIRE_SCENARIOS: WildfireScenario[] = [
       { name: 'Magalia', type: 'town', lng: -121.578, lat: 39.812 },
       { name: 'Feather River Canyon', type: 'canyon', lng: -121.468, lat: 39.792 },
     ],
+    evacuationCorridors: [
+      {
+        id: 'camp-skyway',
+        name: 'Skyway (Southbound Exit)',
+        coordinates: [
+          [-121.578, 39.814],
+          [-121.606, 39.782],
+          [-121.621, 39.759],
+          [-121.654, 39.732],
+          [-121.688, 39.712],
+        ],
+      },
+      {
+        id: 'camp-pentz',
+        name: 'Pentz Rd (East Corridor)',
+        coordinates: [
+          [-121.568, 39.796],
+          [-121.572, 39.766],
+          [-121.578, 39.738],
+          [-121.584, 39.708],
+        ],
+      },
+      {
+        id: 'camp-clark',
+        name: 'Clark Rd (Hwy 191)',
+        coordinates: [
+          [-121.598, 39.780],
+          [-121.602, 39.752],
+          [-121.609, 39.724],
+          [-121.616, 39.704],
+        ],
+      },
+    ],
     baseElevationM: 420,
     elevationRangeM: 760,
     dominantFuel: FUEL_TYPE.TIMBER,
@@ -264,6 +297,28 @@ export const WILDFIRE_SCENARIOS: WildfireScenario[] = [
       { name: 'Weaver Mountains Crest', type: 'ridge', lng: -112.785, lat: 34.248 },
       { name: 'Box Canyon', type: 'canyon', lng: -112.768, lat: 34.224 },
     ],
+    evacuationCorridors: [
+      {
+        id: 'yarnell-hwy89',
+        name: 'State Route 89 (Yarnell Hill)',
+        coordinates: [
+          [-112.725, 34.268],
+          [-112.742, 34.236],
+          [-112.749, 34.218],
+          [-112.762, 34.198],
+          [-112.775, 34.184],
+        ],
+      },
+      {
+        id: 'yarnell-ranch',
+        name: 'Shrine / Ranch Escape Route',
+        coordinates: [
+          [-112.768, 34.224],
+          [-112.764, 34.212],
+          [-112.752, 34.205],
+        ],
+      },
+    ],
     baseElevationM: 1280,
     elevationRangeM: 490,
     dominantFuel: FUEL_TYPE.CHAPARRAL,
@@ -388,6 +443,27 @@ export const WILDFIRE_SCENARIOS: WildfireScenario[] = [
       { name: 'Marshall Lake', type: 'river', lng: -105.215, lat: 39.955 },
       { name: 'US-36 Corridor', type: 'road', lng: -105.158, lat: 39.958 },
     ],
+    evacuationCorridors: [
+      {
+        id: 'marshall-us36',
+        name: 'US-36 Denver-Boulder Turnpike',
+        coordinates: [
+          [-105.238, 39.998],
+          [-105.192, 39.974],
+          [-105.158, 39.958],
+          [-105.118, 39.936],
+        ],
+      },
+      {
+        id: 'marshall-mccaslin',
+        name: 'McCaslin Blvd (North-South)',
+        coordinates: [
+          [-105.168, 40.002],
+          [-105.168, 39.964],
+          [-105.168, 39.932],
+        ],
+      },
+    ],
     baseElevationM: 1620,
     elevationRangeM: 280,
     dominantFuel: FUEL_TYPE.GRASS,
@@ -492,6 +568,27 @@ export const WILDFIRE_SCENARIOS: WildfireScenario[] = [
       { name: 'West Maui Foothills', type: 'ridge', lng: -156.642, lat: 20.888 },
       { name: 'Pacific Coastline', type: 'river', lng: -156.693, lat: 20.870 },
     ],
+    evacuationCorridors: [
+      {
+        id: 'lahaina-hwy30',
+        name: 'Honoapiilani Hwy (Coastal Exit)',
+        coordinates: [
+          [-156.690, 20.904],
+          [-156.683, 20.883],
+          [-156.678, 20.868],
+          [-156.664, 20.848],
+        ],
+      },
+      {
+        id: 'lahaina-bypass',
+        name: 'Lahaina Bypass (Upper Route)',
+        coordinates: [
+          [-156.681, 20.896],
+          [-156.670, 20.876],
+          [-156.662, 20.858],
+        ],
+      },
+    ],
     baseElevationM: 0,
     elevationRangeM: 880,
     dominantFuel: FUEL_TYPE.GRASS,
@@ -558,6 +655,27 @@ export const WILDFIRE_SCENARIOS: WildfireScenario[] = [
       { name: 'Timber Creek Village', type: 'town', lng: -119.795, lat: 37.648 },
       { name: 'Granite Dome', type: 'ridge', lng: -119.895, lat: 37.685 },
     ],
+    evacuationCorridors: [
+      {
+        id: 'sierra-hwy140',
+        name: 'Hwy 140 (Merced River Exit)',
+        coordinates: [
+          [-119.935, 37.642],
+          [-119.878, 37.656],
+          [-119.825, 37.668],
+          [-119.768, 37.680],
+        ],
+      },
+      {
+        id: 'sierra-village-rd',
+        name: 'Timber Creek Access Rd',
+        coordinates: [
+          [-119.822, 37.664],
+          [-119.795, 37.648],
+          [-119.772, 37.620],
+        ],
+      },
+    ],
     baseElevationM: 640,
     elevationRangeM: 920,
     dominantFuel: FUEL_TYPE.TIMBER,
@@ -623,6 +741,27 @@ export const WILDFIRE_SCENARIOS: WildfireScenario[] = [
       { name: 'Foothill Estates (WUI)', type: 'town', lng: -119.738, lat: 34.455 },
       { name: 'Cachuma Ridge', type: 'ridge', lng: -119.775, lat: 34.505 },
     ],
+    evacuationCorridors: [
+      {
+        id: 'sy-foothill',
+        name: 'Foothill Rd (Hwy 192)',
+        coordinates: [
+          [-119.805, 34.456],
+          [-119.755, 34.454],
+          [-119.705, 34.452],
+          [-119.665, 34.450],
+        ],
+      },
+      {
+        id: 'sy-mission',
+        name: 'Mission Canyon Rd',
+        coordinates: [
+          [-119.716, 34.496],
+          [-119.718, 34.475],
+          [-119.715, 34.452],
+        ],
+      },
+    ],
     baseElevationM: 90,
     elevationRangeM: 1080,
     dominantFuel: FUEL_TYPE.CHAPARRAL,
@@ -684,6 +823,26 @@ export const WILDFIRE_SCENARIOS: WildfireScenario[] = [
       { name: 'Clear Creek', type: 'river', lng: -105.195, lat: 39.756 },
       { name: 'Meadowbrook Suburb (WUI)', type: 'town', lng: -105.158, lat: 39.760 },
       { name: 'West Mesa', type: 'ridge', lng: -105.248, lat: 39.762 },
+    ],
+    evacuationCorridors: [
+      {
+        id: 'fr-hwy93',
+        name: 'State Hwy 93 (North-South)',
+        coordinates: [
+          [-105.224, 39.804],
+          [-105.222, 39.764],
+          [-105.218, 39.722],
+        ],
+      },
+      {
+        id: 'fr-clearcreek',
+        name: 'US-6 Clear Creek Pkwy',
+        coordinates: [
+          [-105.258, 39.750],
+          [-105.205, 39.755],
+          [-105.138, 39.762],
+        ],
+      },
     ],
     baseElevationM: 1710,
     elevationRangeM: 340,

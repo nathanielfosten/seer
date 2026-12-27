@@ -103,6 +103,7 @@ export const LayersPopover: React.FC<LayersPopoverProps> = ({
             [
               { key: 'fireOverlay', label: 'Fire & Embers' },
               { key: 'smokePlume', label: 'Smoke Plume' },
+              { key: 'forecastContours', label: 'Seer Forecast (+1h / +3h)' },
               { key: 'windParticles', label: 'Wind Streamlines' },
               { key: 'historicalPerimeters', label: 'Historical Perimeters' },
               { key: 'fuelMap', label: 'Fuel Model Map' },
