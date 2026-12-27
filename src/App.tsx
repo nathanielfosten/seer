@@ -23,6 +23,8 @@ import { WeatherInspectorSheet } from './components/WeatherInspectorSheet';
 import { LayersPopover } from './components/LayersPopover';
 import { MapboxTokenModal } from './components/MapboxTokenModal';
 import { AfterActionModal } from './components/AfterActionModal';
+import { LocationSearchModal } from './components/LocationSearchModal';
+import { buildRealWorldScenario, fetchLiveWeatherForecast } from './services/realWorldData';
 
 const TOKEN_STORAGE_KEY = 'seer_mapbox_token';
 const SPEED_STEPS = [1, 2, 5, 10] as const;
@@ -105,6 +107,13 @@ export function App() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const [dockMenuOpen, setDockMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [isLoadingLocation, setIsLoadingLocation] = useState(false);
+  const [loadingLabel, setLoadingLabel] = useState<string | null>(null);
+  const [isSyncingWeather, setIsSyncingWeather] = useState(false);
+  const [viewportCenter, setViewportCenter] = useState<[number, number]>(
+    DEFAULT_SCENARIO.initialCenter
+  );
 
   const [mapStyle, setMapStyle] = useState<MapStyleKey>('satellite');
   const [activeTool, setActiveTool] = useState<TacticalTool>('pan');
@@ -626,8 +635,67 @@ export function App() {
     setTokenModalOpen(true);
   }, []);
 
+  // Load any real-world location on Earth with live Open-Meteo weather + elevation + OSM roads/landcover
+  const handleSelectRealLocation = useCallback(
+    async (loc: { name: string; subtitle: string; lng: number; lat: number }) => {
+      setIsLoadingLocation(true);
+      setLoadingLabel(loc.name);
+      try {
+        const dynamicScenario = await buildRealWorldScenario(loc);
+        handleSelectScenario(dynamicScenario, 'test-fire');
+        setSearchOpen(false);
+        pushAlert(
+          `${dynamicScenario.name} Ready`,
+          dynamicScenario.liveWeatherMeta
+            ? `Live Open-Meteo weather (${dynamicScenario.initialWeather.windSpeedMph} mph, ${dynamicScenario.initialWeather.humidityPct}% RH) & real terrain loaded.`
+            : 'Real-world sector loaded. Press Ignite or drop a Spark anywhere.',
+          'info',
+          0
+        );
+      } finally {
+        setIsLoadingLocation(false);
+        setLoadingLabel(null);
+      }
+    },
+    [handleSelectScenario, pushAlert]
+  );
+
+  // Sync live real-world Open-Meteo weather onto the active scenario coordinates
+  const handleSyncLiveWeather = useCallback(async () => {
+    setIsSyncingWeather(true);
+    try {
+      const [lng, lat] = scenarioRef.current.initialCenter;
+      const live = await fetchLiveWeatherForecast(lng, lat);
+      if (!live) {
+        pushAlert('Weather Sync Failed', 'Could not reach Open-Meteo right now.', 'warning');
+        return;
+      }
+      setWeather(live.weather);
+      weatherRef.current = live.weather;
+      setScenario((prev) => ({
+        ...prev,
+        initialWeather: live.weather,
+        weatherTimeline: prev.isHistorical ? prev.weatherTimeline : live.timeline,
+        liveWeatherMeta: live.meta,
+      }));
+      pushAlert(
+        'Live Weather Synced',
+        `${live.weather.temperatureF}°F · ${live.weather.humidityPct}% RH · ${live.weather.windSpeedMph} mph (gusts ${live.meta.windGustMph} mph)`,
+        'info'
+      );
+      refreshMetricsAndCanvas(false);
+    } finally {
+      setIsSyncingWeather(false);
+    }
+  }, [pushAlert, refreshMetricsAndCanvas]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+        return;
+      }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.code === 'Space' && (modeRef.current === 'historical-replay' || ignitionPoints.length > 0)) {
         e.preventDefault();
@@ -669,6 +737,7 @@ export function App() {
           onAddMarker={handleAddMarker}
           onAddEvacZone={handleAddEvacZone}
           onMapboxError={handleMapboxError}
+          onViewportCenterChange={setViewportCenter}
         />
       </div>
 
@@ -686,6 +755,7 @@ export function App() {
           setLayersOpen(false);
           setInspectorOpen((v) => !v);
         }}
+        onOpenSearch={() => setSearchOpen(true)}
         onOpenDebrief={() => setDebriefOpen(true)}
         activeAlert={activeAlert}
         onDismissAlert={() => setActiveAlert(null)}
@@ -700,6 +770,7 @@ export function App() {
         simMinutes={activeSimMinutes}
         triggeredEventIndices={triggeredEvents}
         onSelectScenario={handleSelectScenario}
+        onOpenSearch={() => setSearchOpen(true)}
         onOpenDebrief={() => setDebriefOpen(true)}
         onClose={() => setScenarioOpen(false)}
       />
@@ -713,6 +784,8 @@ export function App() {
         metrics={metrics}
         history={history}
         scenario={scenario}
+        isSyncingWeather={isSyncingWeather}
+        onSyncLiveWeather={handleSyncLiveWeather}
         onClose={() => setInspectorOpen(false)}
       />
 
@@ -767,6 +840,16 @@ export function App() {
       />
 
       {/* Modals */}
+      <LocationSearchModal
+        isOpen={searchOpen}
+        mapboxToken={mapboxToken}
+        currentMapCenter={viewportCenter}
+        isLoadingLocation={isLoadingLocation}
+        loadingLabel={loadingLabel}
+        onSelectLocation={handleSelectRealLocation}
+        onClose={() => setSearchOpen(false)}
+      />
+
       <MapboxTokenModal
         isOpen={tokenModalOpen}
         currentToken={mapboxToken}

@@ -409,6 +409,32 @@ export class FireSimulationEngine {
     }
 
     this.wuiCellsTotal = wuiTotal;
+
+    // If scenario provides real-world Open-Meteo elevation samples, bilinearly interpolate them
+    if (this.scenario.realElevationGrid) {
+      const { cols, rows, values } = this.scenario.realElevationGrid;
+      if (cols >= 2 && rows >= 2 && values.length === cols * rows) {
+        for (let y = 0; y < this.height; y++) {
+          const fy = (y / (this.height - 1)) * (rows - 1);
+          const y0 = Math.min(rows - 2, Math.floor(fy));
+          const ty = fy - y0;
+          for (let x = 0; x < this.width; x++) {
+            const fx = (x / (this.width - 1)) * (cols - 1);
+            const x0 = Math.min(cols - 2, Math.floor(fx));
+            const tx = fx - x0;
+            const v00 = values[y0 * cols + x0];
+            const v10 = values[y0 * cols + x0 + 1];
+            const v01 = values[(y0 + 1) * cols + x0];
+            const v11 = values[(y0 + 1) * cols + x0 + 1];
+            const v0 = v00 + (v10 - v00) * tx;
+            const v1 = v01 + (v11 - v01) * tx;
+            const idx = y * this.width + x;
+            // Subtle micro-relief (~6m) keeps fine ridge/gully character
+            this.elevation[idx] = Math.max(0, v0 + (v1 - v0) * ty + (this.microNoise[idx] - 0.5) * 8);
+          }
+        }
+      }
+    }
   }
 
   /** Optional real Mapbox DEM terrain elevation injection when Mapbox 3D terrain is ready. */

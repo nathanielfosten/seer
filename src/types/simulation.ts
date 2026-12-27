@@ -79,6 +79,19 @@ export interface ScenarioLandmark {
   lat: number;
 }
 
+export interface EvacuationCorridor {
+  id: string;
+  name: string;
+  coordinates: [number, number][];
+}
+
+export interface LiveWeatherMeta {
+  fetchedAt: string;
+  source: string;
+  windGustMph: number;
+  isLive: boolean;
+}
+
 export interface TerrainZone {
   type: 'ridge' | 'valley' | 'slope' | 'peak' | 'water' | 'wui' | 'grass' | 'chaparral' | 'timber' | 'rock';
   /** Normalized coordinates inside scenario bounds (0..1) */
@@ -124,6 +137,14 @@ export interface WildfireScenario {
   elevationRangeM: number;
   dominantFuel: FuelTypeId;
   terrainZones: TerrainZone[];
+  /** Optional real-world elevation samples (row-major north->south, west->east) */
+  realElevationGrid?: { cols: number; rows: number; values: number[] };
+  /** Optional live weather metadata when loaded from real-world forecast */
+  liveWeatherMeta?: LiveWeatherMeta;
+  /** Optional major road / evacuation corridors from OSM */
+  evacuationCorridors?: EvacuationCorridor[];
+  /** True when dynamically generated via Anywhere Search */
+  isCustomLocation?: boolean;
 }
 
 export interface TacticalLine {

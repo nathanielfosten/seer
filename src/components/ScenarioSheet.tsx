@@ -10,6 +10,7 @@ import {
   History,
   FlaskConical,
   Play,
+  Search,
 } from 'lucide-react';
 import { SimulationMode, WildfireScenario } from '../types/simulation';
 import { formatSimTime } from '../utils/geo';
@@ -22,6 +23,7 @@ interface ScenarioSheetProps {
   simMinutes: number;
   triggeredEventIndices: Set<number>;
   onSelectScenario: (sc: WildfireScenario, targetMode: SimulationMode) => void;
+  onOpenSearch: () => void;
   onOpenDebrief: () => void;
   onClose: () => void;
 }
@@ -34,6 +36,7 @@ export const ScenarioSheet: React.FC<ScenarioSheetProps> = ({
   simMinutes,
   triggeredEventIndices,
   onSelectScenario,
+  onOpenSearch,
   onOpenDebrief,
   onClose,
 }) => {
@@ -102,9 +105,30 @@ export const ScenarioSheet: React.FC<ScenarioSheetProps> = ({
                 Interactive Test Fires
               </div>
               <p className="text-[11.5px] text-white/55 leading-relaxed">
-                Drop custom ignitions anywhere and test Dozer Lines, Handlines, Retardant, Water Drops, Backburns, and Engine Crews — the fire reacts live to your plan.
+                Search any location on Earth for live weather &amp; real terrain, or pick a pre-built basin below.
               </p>
             </div>
+
+            {/* Train Anywhere on Earth Quick Trigger */}
+            <button
+              onClick={() => {
+                onClose();
+                onOpenSearch();
+              }}
+              className="w-full p-3 rounded-2xl bg-gradient-to-r from-[#38bdf8]/14 to-[#a855f7]/16 border border-[#a5b4fc]/30 hover:border-[#a5b4fc]/55 flex items-center gap-2.5 text-left transition-all cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-xl bg-white/10 text-[#bae6fd] flex items-center justify-center shrink-0">
+                <Search className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-[12.5px] font-semibold text-white">
+                  Search Any Location on Earth
+                </div>
+                <div className="text-[11px] text-white/55 truncate">
+                  Live Open-Meteo weather + real elevation &amp; roads
+                </div>
+              </div>
+            </button>
 
             {testScenarios.map((sc) => {
               const selected = sc.id === activeScenario.id && mode === 'test-fire';

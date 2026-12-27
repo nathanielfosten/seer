@@ -9,6 +9,7 @@ import {
   Award,
   History,
   FlaskConical,
+  Search,
 } from 'lucide-react';
 import { SeerOrbIcon } from './SeerOrbIcon';
 import {
@@ -30,6 +31,7 @@ interface FloatingTopBarProps {
   inspectorOpen: boolean;
   onToggleScenario: () => void;
   onToggleInspector: () => void;
+  onOpenSearch: () => void;
   onOpenDebrief: () => void;
   activeAlert: RadioAlert | null;
   onDismissAlert: () => void;
@@ -45,6 +47,7 @@ export const FloatingTopBar: React.FC<FloatingTopBarProps> = ({
   inspectorOpen,
   onToggleScenario,
   onToggleInspector,
+  onOpenSearch,
   onOpenDebrief,
   activeAlert,
   onDismissAlert,
@@ -99,6 +102,17 @@ export const FloatingTopBar: React.FC<FloatingTopBarProps> = ({
               scenarioOpen ? 'rotate-180 text-white/90' : ''
             }`}
           />
+        </button>
+
+        {/* Spotlight Location Search Pill (Train Anywhere on Earth) */}
+        <button
+          onClick={onOpenSearch}
+          title="Search any location on Earth (⌘K)"
+          aria-label="Search location"
+          className="glass-pill h-11 w-11 sm:w-auto sm:px-3.5 rounded-full inline-flex items-center justify-center gap-1.5 text-[12px] font-medium text-white/80 hover:text-white hover:bg-white/[0.09] transition-all cursor-pointer shrink-0"
+        >
+          <Search className="w-3.5 h-3.5 text-[#7dd3fc]" />
+          <span className="hidden md:inline">Anywhere</span>
         </button>
 
         {/* Debrief pill in Test Fire mode once fire has progressed */}
@@ -196,6 +210,11 @@ export const FloatingTopBar: React.FC<FloatingTopBarProps> = ({
               <span
                 title="Red Flag Warning"
                 className="w-2 h-2 rounded-full bg-[#ff453a] animate-pulse"
+              />
+            ) : scenario.liveWeatherMeta?.isLive ? (
+              <span
+                title={`Live Weather (${scenario.liveWeatherMeta.source} · ${scenario.liveWeatherMeta.fetchedAt})`}
+                className="w-2 h-2 rounded-full bg-[#30d158]"
               />
             ) : (
               <Wind className="w-3.5 h-3.5 text-[#64d2ff]" />

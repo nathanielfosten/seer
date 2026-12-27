@@ -45,6 +45,7 @@ interface TacticalMapProps {
   onAddMarker: (type: TacticalMarker['type'], lng: number, lat: number) => void;
   onAddEvacZone: (coords: [number, number][]) => void;
   onMapboxError?: (msg: string) => void;
+  onViewportCenterChange?: (center: [number, number]) => void;
 }
 
 interface CellHoverInfo {
@@ -75,6 +76,7 @@ interface UnifiedMap {
   zoomIn: () => void;
   zoomOut: () => void;
   resetNorthPitch: () => void;
+  getCenter: () => { lng: number; lat: number };
 }
 
 const DRAW_LINE_TOOLS: TacticalTool[] = ['dozer', 'handline', 'retardant', 'backburn'];
@@ -153,6 +155,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
   onAddMarker,
   onAddEvacZone,
   onMapboxError,
+  onViewportCenterChange,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const windCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -188,6 +191,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     onAddMarker,
     onAddEvacZone,
     onMapboxError,
+    onViewportCenterChange,
   });
   callbacksRef.current = {
     onIgnite,
@@ -196,6 +200,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     onAddMarker,
     onAddEvacZone,
     onMapboxError,
+    onViewportCenterChange,
   };
 
   const useMapbox = Boolean(mapboxToken && mapboxToken.trim().startsWith('pk.'));
@@ -322,6 +327,25 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
             'line-width': 1.5,
             'line-opacity': 0.55,
             'line-dasharray': [4, 4],
+          },
+        });
+      }
+
+      // 1b. Major Evacuation Road Corridors (real OSM highways in Anywhere Mode)
+      if (!map.getSource('evac-corridors')) {
+        map.addSource('evac-corridors', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] },
+        });
+        map.addLayer({
+          id: 'evac-corridors-line',
+          type: 'line',
+          source: 'evac-corridors',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': '#7dd3fc',
+            'line-width': 2.2,
+            'line-opacity': 0.52,
           },
         });
       }
@@ -687,6 +711,10 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     map.on('click', handleClick);
     map.on('dblclick', handleDblClick);
     map.on('mousemove', handleMouseMove);
+    map.on('moveend', () => {
+      const c = map.getCenter();
+      callbacksRef.current.onViewportCenterChange?.([c.lng, c.lat]);
+    });
 
     mapRef.current = map;
 
@@ -798,6 +826,23 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReadyRef.current) return;
+
+    // Real OSM Evacuation Road Corridors
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const roadSrc = map.getSource('evac-corridors') as any;
+    if (roadSrc?.setData) {
+      roadSrc.setData({
+        type: 'FeatureCollection',
+        features:
+          scenario.evacuationCorridors && scenario.evacuationCorridors.length > 0
+            ? scenario.evacuationCorridors.map((c) => ({
+                type: 'Feature',
+                properties: { id: c.id, name: c.name },
+                geometry: { type: 'LineString', coordinates: c.coordinates },
+              }))
+            : [],
+      });
+    }
 
     // Historical Perimeters — animated progression fill in Historical Replay, clean reference outline in Test Fire
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

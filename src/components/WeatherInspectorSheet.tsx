@@ -7,6 +7,7 @@ import {
   X,
   Home,
   Flame,
+  RefreshCw,
 } from 'lucide-react';
 import {
   SimulationMetrics,
@@ -25,6 +26,8 @@ interface WeatherInspectorSheetProps {
   metrics: SimulationMetrics;
   history: TelemetryPoint[];
   scenario: WildfireScenario;
+  isSyncingWeather: boolean;
+  onSyncLiveWeather: () => void;
   onClose: () => void;
 }
 
@@ -185,6 +188,8 @@ export const WeatherInspectorSheet: React.FC<WeatherInspectorSheetProps> = ({
   metrics,
   history,
   scenario,
+  isSyncingWeather,
+  onSyncLiveWeather,
   onClose,
 }) => {
   const [tab, setTab] = useState<'weather' | 'behavior'>('weather');
@@ -227,9 +232,33 @@ export const WeatherInspectorSheet: React.FC<WeatherInspectorSheetProps> = ({
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+      <div className="flex-1 overflow-y-auto p-3 space-y-2">
         {tab === 'weather' ? (
           <>
+            {/* Live Weather Sync Pill */}
+            <div className="flex items-center justify-between px-3 py-1.5 rounded-xl glass-subtle text-[11px]">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    scenario.liveWeatherMeta?.isLive ? 'bg-[#30d158]' : 'bg-white/30'
+                  }`}
+                />
+                <span className="text-white/80 truncate">
+                  {scenario.liveWeatherMeta?.isLive
+                    ? `Live · ${scenario.liveWeatherMeta.fetchedAt} · Gust ${scenario.liveWeatherMeta.windGustMph} mph`
+                    : 'Scenario Weather'}
+                </span>
+              </div>
+              <button
+                onClick={onSyncLiveWeather}
+                disabled={isSyncingWeather}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#7dd3fc] hover:text-[#bae6fd] disabled:opacity-50 cursor-pointer shrink-0 ml-2"
+              >
+                <RefreshCw className={`w-3 h-3 ${isSyncingWeather ? 'animate-spin' : ''}`} />
+                {isSyncingWeather ? 'Syncing' : 'Sync Live'}
+              </button>
+            </div>
+
             <WindDial
               directionDeg={weather.windDirectionDeg}
               windSpeedMph={weather.windSpeedMph}
@@ -237,7 +266,7 @@ export const WeatherInspectorSheet: React.FC<WeatherInspectorSheetProps> = ({
             />
 
             {/* Sliders */}
-            <div className="space-y-2 px-0.5">
+            <div className="space-y-1.5 px-0.5">
               {[
                 {
                   label: 'Wind Speed',
@@ -299,7 +328,7 @@ export const WeatherInspectorSheet: React.FC<WeatherInspectorSheetProps> = ({
                 },
               ].map((s) => (
                 <div key={s.label}>
-                  <div className="flex items-center justify-between text-[12px] mb-1">
+                  <div className="flex items-center justify-between text-[11.5px] mb-0.5">
                     <span className="text-white/65">{s.label}</span>
                     <span className={`font-semibold tabular-nums ${s.accent ?? 'text-white'}`}>
                       {s.value}
@@ -318,12 +347,16 @@ export const WeatherInspectorSheet: React.FC<WeatherInspectorSheetProps> = ({
               ))}
             </div>
 
-            {/* Historical Weather Timeline Switch */}
+            {/* Historical / Live Forecast Weather Timeline Switch */}
             {scenario.weatherTimeline.length > 0 && (
-              <div className="flex items-center justify-between px-3 py-2 rounded-xl glass-subtle">
-                <div className="flex items-center gap-2 text-[12px] text-white/85">
+              <div className="flex items-center justify-between px-3 py-1.5 rounded-xl glass-subtle">
+                <div className="flex items-center gap-2 text-[11.5px] text-white/85">
                   <Wind className="w-3.5 h-3.5 text-[#64d2ff]" />
-                  <span>Historical Weather Shifts</span>
+                  <span>
+                    {scenario.liveWeatherMeta?.isLive
+                      ? 'Live Forecast Shifts'
+                      : 'Historical Weather Shifts'}
+                  </span>
                 </div>
                 <button
                   type="button"
